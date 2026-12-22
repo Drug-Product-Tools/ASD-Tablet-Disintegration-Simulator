@@ -1,0 +1,52 @@
+[build-system]
+requires = ["setuptools>=64", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tabpore"
+version = "0.3.1"
+description = "Tablet porosity, 3D pore channels and water ingress from X-ray micro-CT scans, with a desktop app in the browser"
+readme = "README.md"
+requires-python = ">=3.10"
+keywords = ["micro-CT", "X-ray tomography", "porosity", "pharmaceutical tablets", "pore network"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Image Processing",
+    "Intended Audience :: Science/Research",
+]
+dependencies = [
+    "numpy>=1.23",
+    "scipy>=1.9",
+    "scikit-image>=0.20",
+    "tifffile>=2023.1.1",
+    "Pillow>=9.0",
+    "pandas>=1.5",
+    "matplotlib>=3.7",
+    "PyYAML>=6.0",
+    "porespy>=3.0",
+    "edt>=2.3",
+    "numba>=0.58",
+]
+
+[project.optional-dependencies]
+viz = ["plotly>=5.0"]
+pnm = ["openpnm>=3.4"]
+dev = ["pytest>=7", "plotly>=5.0", "openpnm>=3.4"]
+
+[project.scripts]
+tabpore = "tabpore.cli:main"
+tabpore-app = "tabpore.cli:app_main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+"tabpore.app" = ["static/*.html", "static/*.css", "static/*.js", "static/*.svg", "static/vendor/*", "static/fonts/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+filterwarnings = [
+    "ignore::DeprecationWarning:skimage.*",
+    "ignore:The 'float_precision' argument is deprecated",  # from OpenPNM's 'chemicals' dependency
+]
