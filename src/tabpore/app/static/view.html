@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Results · tabpore</title>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/app.css">
+<style>
+.top{padding-bottom:12px}
+.top h1{max-width:24ch}
+.lede{font-size:17px;color:var(--mute);margin-top:14px;max-width:80ch}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr));gap:16px 28px;margin:26px 0 0}
+.figs div{border-top:2px solid var(--ink);padding-top:8px}
+.figs dt{font-size:14px;color:var(--mute)}
+.figs dd{margin:2px 0 0;font:500 clamp(26px,3vw,36px)/1.1 "Space Grotesk",Inter,sans-serif}
+.figs dd.o{color:var(--o)}.figs dd.c{color:var(--c)}
+.figs dd.long{font-size:clamp(22px,2.3vw,30px)}
+.links{display:flex;gap:4px 22px;margin-top:22px;white-space:nowrap}
+.links a{flex:none;display:inline-flex;align-items:center;min-height:44px}
+.views{display:grid;gap:16px 18px;grid-template-columns:minmax(0,1.28fr) minmax(0,1fr);grid-template-areas:"xy xz" "xy yz";align-items:start}
+#v-xy{grid-area:xy}#v-xz{grid-area:xz}#v-yz{grid-area:yz}
+@media (max-width:760px){.views{grid-template-columns:minmax(0,1fr);grid-template-areas:"xy" "xz" "yz"}}
+.view{margin:0}
+.view figcaption{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;margin-bottom:6px;font-size:15px}
+.view figcaption span{color:var(--mute);font-size:14px}
+.view output{margin-left:auto;font-variant-numeric:tabular-nums;font-size:14px}
+.cv{position:relative;background:var(--stage);border-radius:6px;overflow:hidden;touch-action:pan-y;aspect-ratio:1}
+.cv canvas{display:block;width:100%;height:100%;cursor:crosshair}
+.zm{position:absolute;right:8px;top:8px;display:flex;gap:6px}
+.zm button{min-height:36px;min-width:40px;padding:0 10px;background:rgba(4,22,30,.72);color:#dff1f7;border-color:rgba(223,241,247,.25)}
+.view input[type=range]{width:100%;margin-top:6px}
+.readout{min-height:1.6em;font-variant-numeric:tabular-nums;font-size:15px;margin:14px 0 4px}
+.prof{position:relative;margin-top:8px}
+.prof .ph{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline}
+#zprof{display:block;width:100%;height:170px;touch-action:pan-y;cursor:pointer}
+.key{display:inline-flex;align-items:center;gap:6px;font-size:14px;color:var(--mute)}
+#view-3d{background:var(--stage);color:#dff1f7}
+#view-3d p,#view-3d .note{color:#a6c8d4}
+#view-3d button,#view-3d select{background:#0b2e3c;color:#dff1f7;border-color:#2a5566}
+#view-3d .seg{display:inline-flex;border:1px solid #2a5566;border-radius:8px;overflow:hidden}
+#view-3d .seg button{border:0;border-radius:0;background:transparent}
+#view-3d .seg button[aria-pressed=true]{background:#dff1f7;color:#04161e}
+.stage{position:relative;height:min(72vh,660px);min-height:340px;border-radius:8px;overflow:hidden;background:#061e29}
+#gl{display:block;width:100%;height:100%;touch-action:none}
+.legend{position:absolute;left:10px;bottom:10px;font-size:13px;background:rgba(4,22,30,.78);padding:8px 10px;border-radius:6px;max-width:calc(100% - 20px)}
+.legend .grad{width:180px;max-width:50vw;height:10px;border-radius:2px;margin:4px 0 2px}
+.legend .ends{display:flex;justify-content:space-between;gap:10px;color:#a6c8d4}
+.pick{position:absolute;right:10px;top:10px;width:min(300px,calc(100% - 20px));font-size:14px;background:rgba(4,22,30,.86);padding:10px 12px;border-radius:6px}
+.pick button{margin-top:8px;min-height:36px}
+.ov3{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:20px;color:#a6c8d4;pointer-events:none}
+.inotes{border-left:4px solid #ff4f8f;background:#0b2e3c;border-radius:6px;padding:14px 18px;margin:16px 0 18px;max-width:92ch}
+.inotes h3{margin:0 0 6px;font-size:18px;color:#dff1f7}
+#view-3d .inotes p{color:#dff1f7;margin:6px 0}
+#view-3d .inotes .in-not,#view-3d .inotes .in-run{color:#a6c8d4;font-size:14px}
+.inotes a{color:#dff1f7;text-decoration-color:#ff4f8f}
+.inotes details{margin-top:10px}
+.inotes summary{cursor:pointer;font-weight:600;min-height:32px;display:flex;align-items:center;gap:8px;list-style:none;color:#dff1f7}
+.inotes summary::-webkit-details-marker{display:none}
+.inotes summary::before{content:"";border:6px solid transparent;border-left:8px solid currentColor;flex:none;transition:transform .15s}
+.inotes details[open] summary::before{transform:rotate(90deg) translateX(3px)}
+.inotes h4{margin:16px 0 4px;font-size:15px;color:#dff1f7}
+.inotes ul,.inotes ol{margin:4px 0;padding-left:1.25em;color:#dff1f7}
+.inotes li{margin:4px 0;line-height:1.45}
+#view-3d .inotes details p{color:#dff1f7;line-height:1.5}
+.inotes .in-refs li{font-size:13px;color:#a6c8d4;overflow-wrap:anywhere}
+.grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:24px 28px;margin-top:18px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:24px 36px;margin-top:30px}
+.chart{margin:0;position:relative}
+.chart figcaption{display:flex;flex-direction:column;margin-bottom:6px}
+.chart svg{display:block;width:100%;height:210px}
+.hb{display:grid;gap:5px}
+.hb .r{display:grid;grid-template-columns:5.4em minmax(0,1fr) 4.4em;align-items:center;gap:10px;font-size:14px;font-variant-numeric:tabular-nums}
+.hb .r span:first-child{text-align:right;color:var(--mute)}
+.hb .r i{display:block;height:14px;border-radius:0 3px 3px 0;background:var(--ink)}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:24px 48px;margin-top:22px;align-items:start}
+.qc img{display:block;width:100%;height:auto;border-radius:8px;background:#fff}
+table.sens{border-collapse:collapse;font-variant-numeric:tabular-nums;margin-top:10px}
+table.sens th,table.sens td{text-align:right;padding:6px 14px 6px 0;border-bottom:1px solid var(--rule);font-size:15px}
+table.sens th{color:var(--mute);font-weight:600;font-size:14px}
+table.sens tr.ref td{font-weight:600}
+.files{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:18px 36px;margin-top:18px}
+.files ul{list-style:none;margin:6px 0 0;padding:0}
+.files li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 12px;align-items:baseline;padding:6px 0;border-bottom:1px solid var(--rule);font-size:15px}
+.files li a{overflow-wrap:anywhere}
+.files li span{color:var(--mute);font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.files li small{grid-column:1/-1}
+#data dl{display:grid;grid-template-columns:minmax(0,12em) minmax(0,1fr);gap:10px 24px;margin:18px 0 0}
+#data dt{font-weight:600}#data dd{margin:0;max-width:75ch;overflow-wrap:anywhere}
+@media (max-width:600px){#data dl{grid-template-columns:minmax(0,1fr)}#data dd{margin-bottom:8px}}
+.topbar .nm{font-weight:600;overflow-wrap:anywhere;max-width:40ch}
+</style>
+</head>
+<body>
+<header class="topbar"><div class="wrap">
+<a class="brand" href="/"><i aria-hidden="true"></i>tabpore</a>
+<a href="/#analyses">All analyses</a>
+<span class="nm" id="tb-name"></span>
+<span class="sp"></span>
+<nav aria-label="This analysis"><a class="btn" id="tb-again" href="/#new">Run again</a><a class="btn primary" id="tb-zip">Download the results</a></nav>
+</div></header>
+
+<header class="band top"><div class="wrap">
+<h1 id="h1">Loading the results…</h1>
+<p class="lede" id="lede"></p>
+<dl class="figs" id="figs"></dl>
+<div class="warn" id="warns" hidden></div>
+<nav class="scroll links" aria-label="Sections"><a href="#slices">Slices</a><a href="#view-3d" id="nav-3d">Water channels</a><a href="#charts">Charts</a><a href="#check">How the pores were found</a><a href="#files">Files</a><a href="#data">Settings and methods</a></nav>
+</div></header>
+
+<section id="slices" class="band"><div class="wrap">
+<h2>Slices through the tablet</h2>
+<p id="sl-desc">Drag a slider, or click or tap a view to move the other two planes to that point. Use the buttons, or Ctrl and the scroll wheel, to zoom; drag to pan once zoomed.</p>
+<div class="bar">
+<label><input type="checkbox" id="s-open" checked><i class="sw" style="background:#e69f00"></i>Open pores</label>
+<label><input type="checkbox" id="s-closed" checked><i class="sw" style="background:#56b4e9"></i>Closed pores</label>
+<label><input type="checkbox" id="s-env" checked><i class="sw" style="background:#009e73"></i>Tablet outline</label>
+<label>Overlay <input type="range" id="s-alpha" min="0" max="100" value="75" aria-label="Overlay opacity"></label>
+</div>
+<div class="views">
+<figure class="view" id="v-xy"><figcaption><b>Top view</b><span>horizontal slice</span><output id="o-xy"></output></figcaption><div class="cv"><canvas></canvas><div class="zm"><button type="button" data-z="in" aria-label="Zoom in">+</button><button type="button" data-z="out" aria-label="Zoom out">−</button><button type="button" data-z="fit">Fit</button></div></div><input type="range" id="r-z" min="0" max="1" value="0" aria-label="Height of the horizontal slice"></figure>
+<figure class="view" id="v-xz"><figcaption><b>Side view</b><span>front to back</span><output id="o-xz"></output></figcaption><div class="cv"><canvas></canvas><div class="zm"><button type="button" data-z="in" aria-label="Zoom in">+</button><button type="button" data-z="out" aria-label="Zoom out">−</button><button type="button" data-z="fit">Fit</button></div></div><input type="range" id="r-y" min="0" max="1" value="0" aria-label="Position of the front-to-back slice"></figure>
+<figure class="view" id="v-yz"><figcaption><b>Side view</b><span>left to right</span><output id="o-yz"></output></figcaption><div class="cv"><canvas></canvas><div class="zm"><button type="button" data-z="in" aria-label="Zoom in">+</button><button type="button" data-z="out" aria-label="Zoom out">−</button><button type="button" data-z="fit">Fit</button></div></div><input type="range" id="r-x" min="0" max="1" value="0" aria-label="Position of the left-to-right slice"></figure>
+</div>
+<p class="readout" id="readout">Point at a view to read what is under the pointer.</p>
+<div class="prof"><div class="ph"><b>Porosity of every horizontal slice</b><span class="key"><i class="sw" style="background:var(--o)"></i>open</span><span class="key"><i class="sw" style="background:var(--c)"></i>closed</span><span id="sl-stat" class="note"></span></div>
+<svg id="zprof" role="img" aria-label="Open and closed porosity of each horizontal slice against height; click to choose a slice"></svg><div class="tip" id="tip-z"></div></div>
+<p class="status" id="st-2d">Loading slices…</p>
+</div></section>
+
+<section id="view-3d" class="band"><div class="wrap">
+<h2 id="h-3d">Water channels: how water could travel through the resolved pores</h2>
+<p id="d3-desc"></p>
+<aside class="inotes" id="ingress-notes" aria-labelledby="in-title" hidden>
+<h3 id="in-title">The water model is an illustration, not a prediction</h3>
+<p id="in-summary"></p>
+<p class="in-not" id="in-not"></p>
+<p class="in-run" id="in-run" hidden></p>
+<details id="in-more"><summary>What the model assumes, and what the literature says it leaves out</summary>
+<h4>What it assumes</h4><ul id="in-assume"></ul>
+<div id="in-sections"></div>
+<h4>References</h4><ol class="in-refs" id="in-refs"></ol>
+</details>
+</aside>
+<div class="bar">
+<div class="seg" role="group" aria-label="What to show"><button type="button" id="m-net" aria-pressed="true">Water channels</button><button type="button" id="m-vol" aria-pressed="false">Pore space</button><button type="button" id="m-mat" aria-pressed="false">Cut tablet</button></div>
+<label class="net-only">Colour by <select id="t-color"><option value="open">Open or closed</option><option value="time">Water arrival</option><option value="supply">Water carried</option><option value="width">Channel width</option></select></label>
+<label class="net-only">Detail <input type="range" id="t-min" min="2" max="100" value="10" aria-label="Share of the channels shown, main water paths first"><output id="o-min"></output></label>
+<label class="time-only" hidden>Time <input type="range" id="t-time" min="0" max="1000" value="1000" aria-label="Time since the tablet met water"><output id="o-time"></output></label>
+<button type="button" class="time-only" id="t-play" aria-pressed="false" hidden>Play</button>
+<label>Cut along <select id="t-axis"><option value="0">left–right</option><option value="1">front–back</option><option value="2" selected>height</option></select></label>
+<label>Keep <input type="range" id="t-cut" min="4" max="100" value="100" aria-label="Share of the tablet kept"><output id="o-cut">100 %</output></label>
+<label class="net-only"><input type="checkbox" id="t-closed" checked>Closed pores</label>
+<label class="net-only"><input type="checkbox" id="t-shell" checked>Tablet shell</label>
+<button type="button" id="t-reset">Reset view</button>
+</div>
+<div class="stage" id="stage"><canvas id="gl"></canvas><div class="legend" id="legend"></div><div class="pick" id="pick" hidden></div><div class="ov3" id="st-3d">Loading…</div></div>
+<p class="note" id="d3-note"></p>
+</div></section>
+
+<section id="charts" class="band"><div class="wrap">
+<h2 id="h-charts">Where the pores are, and how large</h2>
+<div class="grid3" id="profiles"></div>
+<div class="grid2">
+<figure class="chart" id="f-psd"><figcaption><b>Pore thickness, as a share of pore volume</b><small>local thickness: the largest sphere that fits at each point of the pore space</small></figcaption><div class="hb" id="c-psd"></div></figure>
+<figure class="chart" id="f-uptake"><figcaption><b>How water would reach the open pores, in the model</b><small>illustrative capillary model on the resolved channels: share of the resolved open pore volume reached after first contact. Not a wetting or disintegration time. <span id="up-band" hidden>Shaded: where the liquid’s inertia, left out of the model, dominates in a typical channel. </span><a href="#ingress-notes">What the model leaves out</a></small></figcaption><svg id="c-uptake" role="img" aria-label="Share of the resolved open pore volume reached in the illustrative water model, against model time"></svg><div class="tip"></div></figure>
+<figure class="chart" id="f-width"><figcaption><b>Width of the open channels</b><small>share of open channel length, by channel width</small></figcaption><div class="hb" id="c-width"></div></figure>
+</div>
+</div></section>
+
+<section id="check" class="band"><div class="wrap">
+<h2>How the pores were found</h2>
+<p id="thr-text"></p>
+<div class="two">
+<div><h3>Porosity if the threshold moves</h3><p class="note">Steps are shares of the gap between the air and solid peaks of the histogram. A wide spread means the result leans on the exact threshold.</p><table class="sens" id="sens"></table></div>
+<figure class="qc" id="qc-hist" style="margin:0" hidden><figcaption><h3>Grey-value histogram</h3></figcaption><img alt="Histogram of grey values with the threshold"></figure>
+</div>
+<figure class="qc" id="qc-slices" style="margin:24px 0 0" hidden><figcaption><h3>Segmentation on three slices</h3></figcaption><img alt="Three slices with the tablet outline and the pores marked"></figure>
+</div></section>
+
+<section id="files" class="band"><div class="wrap">
+<h2>Files</h2>
+<p>Everything tabpore wrote for this analysis. <a id="zip2">Download them all as one .zip</a> (the viewer’s own data is left out).</p>
+<div class="files" id="file-groups"></div>
+</div></section>
+
+<section id="data" class="band"><div class="wrap">
+<h2>Settings and methods</h2>
+<dl id="methods"></dl>
+</div></section>
+
+<script src="/static/vendor/three.min.js"></script>
+<script src="/static/vendor/OrbitControls.js"></script>
+<script src="/static/view.js"></script>
+</body>
+</html>
