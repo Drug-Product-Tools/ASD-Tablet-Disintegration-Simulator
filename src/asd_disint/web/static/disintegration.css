@@ -182,13 +182,40 @@ html.dark {
 }
 .seed-inline input { width: 66px; height: 30px; padding: 0 7px; font-size: 12px; font-family: var(--font-mono); text-align: right; }
 
+.scope-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 13px;
+  margin-bottom: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--acc-border);
+  background: var(--acc-soft);
+  font-size: 12px;
+  line-height: 1.48;
+  color: var(--ink-2);
+}
+.scope-banner b { color: var(--ink-strong); font-weight: 600; }
+.scope-tag {
+  flex-shrink: 0;
+  margin-top: 1px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--acc-border);
+  color: var(--acc);
+  font: 600 10px/1.3 var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: .04em;
+}
+
 .psd-verif-box {
   padding: 9px 11px;
   border-radius: 9px;
   border: 1px solid var(--rule);
   background: var(--surface-2);
   display: grid;
-  gap: 6px;
+  gap: 7px;
   font-size: 11.5px;
 }
 .psd-verif-head {
@@ -210,6 +237,7 @@ html.dark {
   color: var(--ink-2);
 }
 .psd-verif-pill.ok { color: #059669; border-color: rgba(5, 150, 105, 0.3); }
+.psd-verif-pill.warn { color: var(--warn-ink); background: var(--warn-bg); border-color: var(--warn-rule); }
 .psd-verif-rows {
   display: grid;
   gap: 3px;
@@ -223,6 +251,37 @@ html.dark {
   gap: 8px;
 }
 .psd-verif-row .nm { display: inline-flex; align-items: center; gap: 5px; color: var(--ink-2); font-family: var(--font-sans); font-weight: 500; }
+
+.scale-ctx-box {
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px dashed var(--rule-2, var(--rule));
+  background: var(--surface);
+  display: grid;
+  gap: 5px;
+  font-size: 11px;
+  line-height: 1.42;
+  color: var(--ink-2);
+}
+.scale-ctx-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font: 600 11px/1.3 var(--font-mono);
+  color: var(--ink-strong);
+}
+.scale-ctx-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 10px;
+  font: 400 10.5px/1.35 var(--font-mono);
+  color: var(--mute);
+}
+.scale-ctx-grid b { color: var(--ink-strong); font-weight: 600; }
+.scale-ctx-note { font-size: 11px; color: var(--ink-2); margin: 0; }
+.scale-ctx-note b { color: var(--ink-strong); }
 
 .ct-section-block { display: grid; gap: 8px; }
 .ct-sec-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }

@@ -124,6 +124,24 @@
     return n < 10 ? n.toFixed(1) : String(Math.round(n));
   }
 
+  function fmtCount(v) {
+    const n = Number(v);
+    if (!Number.isFinite(n) || n <= 0) return '0';
+    if (n >= 1e12) return `${(n / 1e12).toFixed(2)}T`;
+    if (n >= 1e9) return `${(n / 1e9).toFixed(2)}B`;
+    if (n >= 1e6) return `${(n / 1e6).toFixed(1)}M`;
+    if (n >= 1e3) return `${(n / 1e3).toFixed(1)}k`;
+    return Math.round(n).toLocaleString();
+  }
+
+  function fmtRam(gb) {
+    const n = Number(gb);
+    if (!Number.isFinite(n) || n <= 0) return '—';
+    if (n >= 1024) return `${(n / 1024).toFixed(1)} TB`;
+    if (n >= 10) return `${Math.round(n).toLocaleString()} GB`;
+    return `${n.toFixed(1)} GB`;
+  }
+
   function b64ToU8(b64) {
     const bin = atob(b64);
     const arr = new Uint8Array(bin.length);
@@ -560,15 +578,19 @@
     $('setup1-psd-warns').innerHTML = warns.length ? warns.map((w) => `⚠ ${esc(w)}`).join('<br>') : '';
 
     // Update blend summary text on Tab 1 right card
-    let modeLabel = '3D Spherical PSD + Sub-voxel';
+    const isRve = state.simDomain === 'micro_rve';
+    let modeLabel = isRve ? 'True-Scale 1:1 Spheres + Sub-voxel' : 'Coarse-Grained Full Tablet (Parcels)';
     if (totResPct <= 10) modeLabel = 'Homogenized effective medium';
-    else if (totSubPct <= 10) modeLabel = '3D Spherical Particle-Resolved';
+    else if (totSubPct <= 10) modeLabel = isRve ? 'True-Scale 1:1 Particle-Resolved' : 'Coarse-Grained Full Tablet (Parcels)';
     $('blend-mode-badge').textContent = modeLabel;
     const cutTxt = fmtUm(state.simVoxelUm * 1.4);
-    $('blend-explain').textContent =
-      `At Δx = ${state.simVoxelUm} µm (cutoff ${cutTxt} µm, ${state.simDomain === 'micro_rve' ? 'true-scale CT RVE' : 'full CT tablet'}), ` +
-      `${totResPct.toFixed(0)}% of CT solid volume is packed with volume-PSD-exact 3D spheres randomly mixed across all components, ` +
-      `while ${totSubPct.toFixed(0)}% (fines < ${cutTxt} µm) forms the homogeneous sub-voxel matrix.`;
+    $('blend-explain').textContent = isRve
+      ? `True-Scale CT RVE at exact Δx = ${state.simVoxelUm} µm (cutoff ${cutTxt} µm): ` +
+        `${totResPct.toFixed(0)}% of CT solid volume is packed with literal 1:1 volume-PSD spheres randomly interleaved across components, ` +
+        `while ${totSubPct.toFixed(0)}% (fines < ${cutTxt} µm) forms the homogeneous sub-voxel matrix.`
+      : `Full CT Tablet (coarse-grained parcel grid, PSD cutoff ${cutTxt} µm): ` +
+        `${totResPct.toFixed(0)}% of CT solid volume uses representative coarse-grained parcels matching the volume-PSD ratios across the whole tablet silhouette, ` +
+        `while ${totSubPct.toFixed(0)}% (< ${cutTxt} µm) forms the sub-voxel matrix. Switch to True-Scale CT RVE for literal 1:1 spheres.`;
   }
 
   // ── Volume PSD Viewer & Empirical Upload Modal ──────────────────────────
@@ -810,9 +832,11 @@
         if (ci >= 0 && conv[ci]) {
           const c = conv[ci];
           const dSph = (diamX10[k] || 0) / 10.0;
+          const isParcel = state.ctPreview?.voxel_blend?.verification?.scale_context?.representation_kind === 'coarse_grained_parcels';
+          const entLbl = isParcel ? 'Coarse-grained parcel' : '1:1 Physical Sphere';
           tip.textContent =
-            `(${x}, ${y}, ${midZ}) · 3D Sphere: ${c.name} · sampled Ø = ${dSph > 0 ? dSph.toFixed(1) : fmtUm(c.d50_um)} µm ` +
-            `(PSD D10=${c.d10_um}, D50=${c.d50_um}, D90=${c.d90_um} µm)`;
+            `(${x}, ${y}, ${midZ}) · ${entLbl}: ${c.name} · PSD Ø = ${dSph > 0 ? dSph.toFixed(1) : fmtUm(c.d50_um)} µm ` +
+            `(D10=${c.d10_um}, D50=${c.d50_um}, D90=${c.d90_um} µm)`;
         } else {
           const subSum = conv.reduce((a, c) => a + (c.phi_subvoxel || 0), 0) || 1;
           tip.textContent = `(${x}, ${y}, ${midZ}) · Sub-voxel fines matrix (< ${fmtUm(state.simVoxelUm * 1.4)} µm): ` +
@@ -1023,35 +1047,72 @@
     const ver = pv?.voxel_blend?.verification;
     if (!ver) { box.hidden = true; return; }
     box.hidden = false;
+    const sc = ver.scale_context || null;
+    const isParcel = sc?.representation_kind === 'coarse_grained_parcels';
+    const isRve = pv.sim_domain === 'micro_rve';
     const hiOk = ver.homogeneity_index_pct >= 80;
     const volOk = ver.max_vol_err_pct <= 1.5;
+    const unitShort = isParcel ? 'parcels' : 'sph';
+    const unitLong = isParcel ? 'coarse-grained parcels' : '1:1 spheres';
+
     const rowsHtml = (ver.per_component || []).map((c) => {
       const col = (ROLE_META[c.role] || ROLE_META.filler_insoluble).color;
       const dTxt = c.n_spheres > 0
         ? `D50 ${c.realized_d50_um} (${c.target_d50_um}) µm`
         : `sub-voxel (< ${fmtUm(state.simVoxelUm * 1.4)} µm)`;
+      const wtTxt = c.whole_tablet_particles > 0 ? ` · ~${fmtCount(c.whole_tablet_particles)}/tab` : '';
       return `
         <div class="psd-verif-row">
           <span class="nm"><i class="dot" style="background:${col}"></i>${esc(c.name.split(' ')[0])}</span>
-          <span>${c.n_spheres.toLocaleString()} sph · ${c.realized_res_vol_pct}% (tgt ${c.target_res_vol_pct}%) · ${dTxt}</span>
+          <span>${c.n_spheres.toLocaleString()} ${unitShort} · ${c.realized_res_vol_pct}% (tgt ${c.target_res_vol_pct}%) · ${dTxt}${wtTxt}</span>
         </div>
       `;
     }).join('');
+
+    let scaleHtml = '';
+    if (sc) {
+      const cutUm = fmtUm(state.simVoxelUm * 1.4);
+      const rveInvStr = sc.rve_inverse_ratio >= 1000
+        ? Math.round(sc.rve_inverse_ratio).toLocaleString()
+        : sc.rve_inverse_ratio.toFixed(1);
+      const modeExplain = isRve
+        ? `<b>True-Scale Micro-CT RVE:</b> This ${pv.structure.rve_box_um} µm cube is <b>1/${rveInvStr}</b> of the ${sc.tablet_envelope_mm3} mm³ tablet, so its <b>${ver.n_spheres_total.toLocaleString()}</b> literal 1:1 spheres scale to <b>~${fmtCount(sc.scaled_whole_tablet_spheres)}</b> resolved particles across the whole tablet.`
+        : isParcel
+          ? `<b>Coarse-Grained Parcel Mode:</b> To fit the full ${sc.tablet_envelope_mm3} mm³ tablet on a desktop PC, each macro grid cell is <b>~${fmtUm(sc.grid_voxel_um)} µm</b> (holding tens–hundreds of real particles). Switch to <b>True-Scale CT RVE</b> for literal 1:1 particles.`
+          : `<b>True-Scale Resolution:</b> Grid voxel (${fmtUm(sc.grid_voxel_um)} µm) matches Δx = ${sc.sim_voxel_um} µm.`;
+      scaleHtml = `
+        <div class="scale-ctx-box">
+          <div class="scale-ctx-head">
+            <span>Whole-Tablet Physical Scale &amp; HPC Requirement</span>
+            <span class="psd-verif-pill ${isParcel ? 'warn' : 'ok'}">${isParcel ? 'Coarse-Grained Parcels' : 'True-Scale 1:1 Spheres'}</span>
+          </div>
+          <div class="scale-ctx-grid">
+            <span>Whole tablet: <b>~${fmtCount(sc.whole_tablet_particles_total)}</b> real particles</span>
+            <span>Resolved (≥${cutUm} µm): <b>~${fmtCount(sc.whole_tablet_particles_resolved)}</b></span>
+            <span>Full tablet @ ${sc.sim_voxel_um} µm: <b>~${fmtCount(sc.full_tablet_voxels_at_dx)}</b> vox</span>
+            <span>Est. RAM (HPC): <b>~${fmtRam(sc.full_tablet_ram_gb)}</b></span>
+          </div>
+          <p class="scale-ctx-note">${modeExplain} Full-tablet single-particle simulation across millions of particles requires <b>supercomputing / HPC</b>.</p>
+        </div>
+      `;
+    }
+
     const maxD50 = Math.max(0, ...(ver.per_component || []).map((c) => Number(c.target_d50_um) || 0));
     const boxUm = Number(pv?.structure?.rve_box_um) || 0;
-    const rveNote = (pv.sim_domain === 'micro_rve' && boxUm > 0 && boxUm < maxD50)
+    const rveNote = (isRve && boxUm > 0 && boxUm < maxD50)
       ? `<div style="font-size:11px;color:var(--warn-ink);padding-top:3px;border-top:1px dashed var(--rule)">ℹ RVE box (${boxUm} µm) is smaller than the coarsest particles (D50 = ${maxD50} µm), so large grains appear as partial cross-sections intersecting the sub-volume. Use larger Δx or Grid to fit many full coarse spheres, or micronized PSDs for 0.5–2 µm RVEs.</div>`
       : '';
     box.innerHTML = `
       <div class="psd-verif-head">
-        <span>3D Spherical PSD &amp; Mixing Check</span>
+        <span>3D ${isParcel ? 'Parcel PSD' : 'Spherical PSD'} &amp; Mixing Check</span>
         <div class="psd-verif-pills">
-          <span class="psd-verif-pill">${ver.n_spheres_total.toLocaleString()} spheres</span>
+          <span class="psd-verif-pill ${isParcel ? 'warn' : ''}">${ver.n_spheres_total.toLocaleString()} ${unitLong}</span>
           <span class="psd-verif-pill ${hiOk ? 'ok' : ''}">Homogeneity ${ver.homogeneity_index_pct}%</span>
           <span class="psd-verif-pill ${volOk ? 'ok' : ''}">Vol err ≤ ${ver.max_vol_err_pct}%</span>
         </div>
       </div>
       <div class="psd-verif-rows">${rowsHtml}</div>
+      ${scaleHtml}
       ${rveNote}
     `;
   }
@@ -1062,14 +1123,15 @@
     paintVoxelTablet(glPreview, state.ct3dColor, state.ct3dSlice, null, 0);
     const st = pv.ct_stats;
     const isRve = pv.sim_domain === 'micro_rve';
+    const isParcel = pv?.voxel_blend?.verification?.scale_context?.representation_kind === 'coarse_grained_parcels';
     const isReal = pv.ct_origin === 'tabpore_real_ct' || pv.ct_origin === 'tabpore_real_ct_rve';
     const orig = isReal ? (isRve ? 'Real tabpore CT RVE' : 'Real tabpore CT') : (isRve ? 'Calibrated CT RVE' : 'Benchmark CT');
     const spUm = pv.tablet_3d.spacing_xyz_um?.[0] ?? state.simVoxelUm;
-    const scaleTxt = isRve ? `${pv.structure.rve_box_um} µm cube @ exact ${spUm} µm` : `grid ${fmtUm(spUm)} µm`;
+    const scaleTxt = isRve ? `${pv.structure.rve_box_um} µm cube @ exact ${spUm} µm` : `macro grid ~${fmtUm(spUm)} µm`;
     $('ct3d-hud').textContent =
       `${orig} · ${pv.tablet_3d.shape_zyx.join('×')} (${pv.tablet_3d.n_voxels.toLocaleString()} vox · ${scaleTxt}) · Open pores ${st.open_pore_pct}%`;
     $('ct3d-legend').innerHTML = legendHtmlFor(state.ct3dColor, glPreview.data);
-    $('ct-origin-lbl').textContent = `${orig} · ${pv.voxel_blend.resolved_vol_pct}% spheres / ${pv.voxel_blend.subvoxel_vol_pct}% sub`;
+    $('ct-origin-lbl').textContent = `${orig} · ${pv.voxel_blend.resolved_vol_pct}% ${isParcel ? 'parcels' : '1:1 spheres'} / ${pv.voxel_blend.subvoxel_vol_pct}% sub`;
     renderPsdVerification(pv);
   }
 

@@ -52,6 +52,16 @@
       </div>
     </div>
 
+    <!-- Exploratory Scope & Supercomputing Scale Notice -->
+    <div class="scope-banner" role="note">
+      <span class="scope-tag">Exploratory Tool</span>
+      <span>
+        Built for <b>formulation scientists</b> to adjust parameters and understand ASD disintegration mechanisms — not a regulatory USP predictor.
+        A physical tablet contains <b>millions of particles</b>; literal whole-tablet particle-resolved simulation requires <b>supercomputing / HPC clusters</b>,
+        so this desktop workbench offers <b>Full CT Tablet (coarse-grained parcels)</b> and <b>True-Scale CT RVE (literal 1:1 spheres in a micro sub-volume)</b>.
+      </span>
+    </div>
+
     <!-- Clear 4-Step Desktop Workflow Tabs -->
     <div class="wf-tabs" role="tablist" aria-label="Disintegration workflow steps">
       <button type="button" role="tab" class="wf-tab active" data-tab="setup1" aria-selected="true">
@@ -104,8 +114,8 @@
             <div class="cv-ctrl-row">
               <span class="cv-lbl">Domain</span>
               <div class="seg-group sm" id="sim-domain-group" role="group" aria-label="Simulation 3D domain">
-                <button type="button" class="seg-btn active" data-dom="full_tablet" title="Whole segmented micro-CT tablet silhouette">Full CT Tablet</button>
-                <button type="button" class="seg-btn" data-dom="micro_rve" title="True-scale 3D micro-CT sub-volume where every voxel literally equals Δx (down to 0.5 µm)">True-Scale CT RVE (exact Δx)</button>
+                <button type="button" class="seg-btn active" data-dom="full_tablet" title="Whole segmented micro-CT tablet silhouette using coarse-grained parcels (each cell covers multiple real particles)">Full CT Tablet (Parcels)</button>
+                <button type="button" class="seg-btn" data-dom="micro_rve" title="True-scale 3D micro-CT sub-volume where every voxel literally equals Δx (down to 0.5 µm) and spheres are 1:1 physical particles">True-Scale CT RVE (1:1 Spheres)</button>
               </div>
               <span class="cv-lbl" style="margin-left:6px">Grid</span>
               <div class="seg-group sm" id="grid-preset-group" role="group" aria-label="3D voxel grid resolution">

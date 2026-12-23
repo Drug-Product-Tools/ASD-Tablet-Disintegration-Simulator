@@ -495,6 +495,7 @@ def assign_homogeneous_phases(
     seed: int = 42,
     eff_vox_um: float | None = None,
     sim_domain: str = "full_tablet",
+    structure: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Map formulation components into micro-CT solid voxels (``labels == 1``) as **discrete
     3D spherical particles** drawn from each component's full volume PSD (empirical bins or
@@ -924,10 +925,31 @@ def assign_homogeneous_phases(
             span_x = bool(np.intersect1d(cc[:, :, env_x[0]], cc[:, :, env_x[-1]])[np.intersect1d(cc[:, :, env_x[0]], cc[:, :, env_x[-1]]) > 0].size) if len(env_x) > 1 else False
             asd_spanning = span_z or span_y or span_x
 
-    # ── Step 5: Compute Direct 3D Verification Metrics (PSD Fidelity + Octant Homogeneity) ──
+    # ── Step 5: Compute Direct 3D Verification Metrics (PSD Fidelity, Homogeneity & Whole-Tablet Scale) ──
     homog_pct, max_oct_dev_pct = _compute_octant_homogeneity(
         solid_mask, comp_map, len(enriched), [c["phi_resolved"] for c in enriched]
     )
+
+    # Estimate true physical whole-tablet solid volume and analytical physical particle counts
+    st_ref = structure or {}
+    diam_mm_s = max(2.0, float(st_ref.get("diameter_mm", 10.0)))
+    thick_mm_s = max(1.0, float(st_ref.get("thickness_mm", 3.5)))
+    env_mm3 = float(st_ref.get("envelope_volume_mm3") or (math.pi * 0.25 * diam_mm_s * diam_mm_s * thick_mm_s))
+    tot_por_frac = _clamp(
+        float(
+            st_ref.get("total_porosity_pct")
+            if st_ref.get("total_porosity_pct") is not None
+            else float(st_ref.get("open_porosity_pct", 18.0)) + float(st_ref.get("closed_porosity_pct", 5.0))
+        )
+        / 100.0,
+        0.01,
+        0.75,
+    )
+    whole_solid_mm3 = env_mm3 * (1.0 - tot_por_frac)
+    whole_solid_um3 = whole_solid_mm3 * 1.0e9
+
+    whole_particles_total = 0.0
+    whole_particles_resolved = 0.0
     per_comp_verif: list[dict[str, Any]] = []
     max_vol_err_pct = 0.0
     for i, c in enumerate(enriched):
@@ -939,6 +961,23 @@ def assign_homogeneous_phases(
             r_d10, r_d50, r_d90 = _weighted_quantiles(d_eqs, vols, (0.10, 0.50, 0.90))
         else:
             r_d10, r_d50, r_d90 = 0.0, 0.0, 0.0
+
+        # Analytical physical particle count in the ENTIRE tablet from this component's full volume PSD
+        v_comp_um3 = whole_solid_um3 * float(c["volume_fraction"])
+        psd_full = psd_volume_distribution(c, 0.5)
+        n_whole_tot = sum(
+            (v_comp_um3 * float(psd_full["f_resolved"]) * float(b["w"])) / ((math.pi / 6.0) * (float(b["d_um"]) ** 3))
+            for b in (psd_full.get("resolved_bins") or [])
+            if float(b["d_um"]) > 0
+        )
+        n_whole_res = sum(
+            (v_comp_um3 * float(c["f_resolved"]) * float(b["w"])) / ((math.pi / 6.0) * (float(b["d_um"]) ** 3))
+            for b in (c.get("_resolved_bins") or [])
+            if float(b["d_um"]) > 0
+        )
+        whole_particles_total += n_whole_tot
+        whole_particles_resolved += n_whole_res
+
         target_pct = round(100.0 * c["phi_resolved"], 1)
         realized_pct = round(100.0 * float((comp_map[solid_mask] == i).sum()) / max(1, n_solid), 1) if n_solid > 0 else 0.0
         vol_err = round(abs(realized_pct - target_pct), 1)
@@ -948,6 +987,7 @@ def assign_homogeneous_phases(
         c["realized_d10_um"] = r_d10
         c["realized_d50_um"] = r_d50
         c["realized_d90_um"] = r_d90
+        c["whole_tablet_particles_m"] = round(n_whole_tot / 1.0e6, 2)
         per_comp_verif.append({
             "id": c.get("id"),
             "name": c.get("name"),
@@ -962,7 +1002,45 @@ def assign_homogeneous_phases(
             "realized_d10_um": r_d10,
             "realized_d50_um": r_d50,
             "realized_d90_um": r_d90,
+            "whole_tablet_particles": int(round(n_whole_tot)),
+            "whole_tablet_particles_m": round(n_whole_tot / 1.0e6, 2),
         })
+
+    # Whole-tablet computational requirement at literal Δx vs. simulated domain
+    grid_vox_um = float(eff_vox_um) if (eff_vox_um is not None and eff_vox_um > 0) else vx_um
+    full_tablet_voxels_at_dx = (env_mm3 * 1.0e9) / (vx_um ** 3)
+    # ~16 uint8 snapshots + working float32 fields (~20 bytes/voxel minimum)
+    full_tablet_ram_gb = (full_tablet_voxels_at_dx * 20.0) / (1024.0 ** 3)
+    is_true_rve = sim_domain == "micro_rve"
+    is_coarse_parcel = (not is_true_rve) and (grid_vox_um > vx_um * 1.35)
+    representation_kind = "true_scale_spheres" if is_true_rve else ("coarse_grained_parcels" if is_coarse_parcel else "true_scale_spheres")
+
+    if is_true_rve:
+        rve_env_mm3 = (float(nz * ny * nx) * (vx_um ** 3)) / 1.0e9
+        rve_frac = rve_env_mm3 / max(env_mm3, 1e-9)
+        rve_inv = env_mm3 / max(rve_env_mm3, 1e-12)
+        scaled_whole_spheres = float(len(particle_records)) * rve_inv
+    else:
+        rve_env_mm3 = env_mm3
+        rve_frac = 1.0
+        rve_inv = 1.0
+        scaled_whole_spheres = float(len(particle_records))
+
+    scale_context = {
+        "representation_kind": representation_kind,
+        "tablet_envelope_mm3": round(env_mm3, 2),
+        "tablet_solid_mm3": round(whole_solid_mm3, 2),
+        "grid_voxel_um": round(grid_vox_um, 2),
+        "sim_voxel_um": vx_um,
+        "whole_tablet_particles_total": int(round(whole_particles_total)),
+        "whole_tablet_particles_resolved": int(round(whole_particles_resolved)),
+        "full_tablet_voxels_at_dx": float(full_tablet_voxels_at_dx),
+        "full_tablet_ram_gb": round(full_tablet_ram_gb, 1),
+        "rve_volume_mm3": round(rve_env_mm3, 6),
+        "rve_fraction_of_tablet": rve_frac,
+        "rve_inverse_ratio": round(rve_inv, 1),
+        "scaled_whole_tablet_spheres": int(round(scaled_whole_spheres)),
+    }
 
     # Clean internal helper key before returning JSON-serializable dicts
     clean_comps = [{k: v for k, v in c.items() if not k.startswith("_")} for c in enriched]
@@ -995,6 +1073,7 @@ def assign_homogeneous_phases(
             "max_octant_dev_pct": max_oct_dev_pct,
             "max_vol_err_pct": round(max_vol_err_pct, 1),
             "per_component": per_comp_verif,
+            "scale_context": scale_context,
         },
     }
 
@@ -1385,7 +1464,7 @@ def preview_ct_tablet(
         sim_voxel_um=sim_voxel_um,
     )
     phase_info = assign_homogeneous_phases(
-        labels, formulation, sim_voxel_um, seed=seed, eff_vox_um=eff_vox_um, sim_domain=sim_domain
+        labels, formulation, sim_voxel_um, seed=seed, eff_vox_um=eff_vox_um, sim_domain=sim_domain, structure=structure
     )
     envelope = labels > 0
     env_coords = np.argwhere(envelope)
@@ -1505,7 +1584,7 @@ def simulate_disintegration(
         sim_voxel_um=sim_voxel_um,
     )
     phase_info = assign_homogeneous_phases(
-        labels, eff_input_form, sim_voxel_um, seed=seed, eff_vox_um=eff_vox_um, sim_domain=sim_domain
+        labels, eff_input_form, sim_voxel_um, seed=seed, eff_vox_um=eff_vox_um, sim_domain=sim_domain, structure=structure
     )
 
     # Primary 3D CA run on the voxelized micro-CT domain (with 16 snapshots)
@@ -1517,7 +1596,7 @@ def simulate_disintegration(
     # Fast coarse grid (18x18) derived directly from the SAME CT labels (no redundant PNG/file decode!)
     ko_labels, ko_vox_um = _resample_ct_labels(labels, 18, eff_vox_um)
     ko_phase = assign_homogeneous_phases(
-        ko_labels, eff_input_form, sim_voxel_um, seed=seed, eff_vox_um=ko_vox_um, sim_domain=sim_domain
+        ko_labels, eff_input_form, sim_voxel_um, seed=seed, eff_vox_um=ko_vox_um, sim_domain=sim_domain, structure=structure
     )
     t_ko_base = _run_ca_single(ko_labels, ko_phase, structure, medium, params, endpoint)["t_disint_s"]
 
@@ -1643,8 +1722,16 @@ def simulate_disintegration(
         else "Benchmark CT volume"
     )
     verif = phase_info["verification"]
+    sc = verif.get("scale_context") or {}
+    is_parcels = sc.get("representation_kind") == "coarse_grained_parcels"
+    entity_lbl = (
+        f"{verif['n_spheres_total']:,} coarse-grained parcels (macro grid ≈ {sc.get('grid_voxel_um', eff_vox_um):g} µm)"
+        if is_parcels
+        else f"{verif['n_spheres_total']:,} 1:1 PSD spheres"
+    )
+    rve_inv = float(sc.get("rve_inverse_ratio") or 1.0)
     dom_desc = (
-        f"true-scale RVE {list(labels.shape)} ({labels.shape[2]*eff_vox_um:.1f} µm cube at exact Δx = {eff_vox_um:g} µm)"
+        f"true-scale RVE {list(labels.shape)} ({labels.shape[2]*eff_vox_um:.1f} µm cube at exact Δx = {eff_vox_um:g} µm · 1/{rve_inv:,.0f} of tablet)"
         if sim_domain == "micro_rve"
         else f"full tablet grid {list(labels.shape)} ({main['ca_3d']['n_voxels']:,} voxels)"
     )
@@ -1654,7 +1741,7 @@ def simulate_disintegration(
         "sim_domain": sim_domain,
         "engine_notice": (
             f"{origin_lbl} · {dom_desc} · "
-            f"{verif['n_spheres_total']:,} PSD spheres · homogeneity {verif['homogeneity_index_pct']:.1f}% · "
+            f"{entity_lbl} · homogeneity {verif['homogeneity_index_pct']:.1f}% · "
             f"{phase_info['resolved_vol_pct']:.0f}% resolved / {phase_info['subvoxel_vol_pct']:.0f}% sub-voxel at Δx = {sim_voxel_um:g} µm"
         ),
         "structure": dict(
@@ -1757,7 +1844,7 @@ def calibrate_k_gel(
         sim_voxel_um=sim_voxel_um,
     )
     phase_info = assign_homogeneous_phases(
-        labels, eff_input_form, sim_voxel_um, seed=seed, eff_vox_um=eff_vox_um, sim_domain=sim_domain
+        labels, eff_input_form, sim_voxel_um, seed=seed, eff_vox_um=eff_vox_um, sim_domain=sim_domain, structure=structure
     )
 
     best_k = params["k_gel_um_s05"]

@@ -339,6 +339,28 @@ def test_spherical_psd_accuracy_and_octant_homogeneity():
     assert by_id["ccs"]["n_spheres"] >= 15
     assert "mid_slice_2d" in pv_rve and pv_rve["mid_slice_2d"]["voxel_um"] == 10.0
 
+    # Verify whole-tablet physical particle scale & HPC telemetry (RVE vs Full Tablet parcels)
+    sc_rve = ver["scale_context"]
+    assert sc_rve["representation_kind"] == "true_scale_spheres"
+    assert sc_rve["whole_tablet_particles_total"] > 10_000_000
+    assert sc_rve["whole_tablet_particles_resolved"] > 1_000_000
+    assert sc_rve["full_tablet_voxels_at_dx"] > 100_000_000
+    assert sc_rve["rve_inverse_ratio"] > 100.0
+    assert sc_rve["scaled_whole_tablet_spheres"] > 1_000_000
+    assert by_id["asd"]["whole_tablet_particles"] > 1_000_000
+
+    pv_full = preview_ct_tablet({
+        "formulation": form5,
+        "sim_domain": "full_tablet",
+        "grid_preset": "standard",
+        "structure": {"sim_voxel_um": 25.0},
+        "seed": 42,
+    })
+    sc_full = pv_full["voxel_blend"]["verification"]["scale_context"]
+    assert sc_full["representation_kind"] == "coarse_grained_parcels"
+    assert sc_full["grid_voxel_um"] > sc_full["sim_voxel_um"] * 1.35
+    assert sc_full["whole_tablet_particles_total"] > 10_000_000
+
 
 def test_submicron_05um_rve_and_grid_presets():
     """Verify 0.5 µm voxel resolution (cutoff 0.7 µm), True-Scale CT RVE simulation,
@@ -371,6 +393,10 @@ def test_submicron_05um_rve_and_grid_presets():
     ver = sim["voxel_blend"]["verification"]
     assert ver["max_vol_err_pct"] <= 1.5
     assert ver["n_spheres_total"] > 100
+    assert ver["scale_context"]["representation_kind"] == "true_scale_spheres"
+    assert ver["scale_context"]["full_tablet_voxels_at_dx"] > 1e12
+    assert ver["scale_context"]["full_tablet_ram_gb"] > 10_000.0
+    assert "1:1 PSD spheres" in sim["engine_notice"]
     by_id = {c["id"]: c for c in ver["per_component"]}
     assert 2.5 <= by_id["asd"]["realized_d50_um"] <= 5.5
 
@@ -379,4 +405,5 @@ def test_submicron_05um_rve_and_grid_presets():
     n_fine = preview_ct_tablet({"formulation": form_fine, "sim_domain": "micro_rve", "grid_preset": "fine", "structure": {"sim_voxel_um": 0.5}})["tablet_3d"]["n_voxels"]
     n_ultra = preview_ct_tablet({"formulation": form_fine, "sim_domain": "micro_rve", "grid_preset": "ultrafine", "structure": {"sim_voxel_um": 0.5}})["tablet_3d"]["n_voxels"]
     assert n_std < n_fine < n_ultra
+
 
