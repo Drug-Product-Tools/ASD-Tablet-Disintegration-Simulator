@@ -170,6 +170,84 @@ def api_parse_psd(handler, q):
     handler._json(emp)
 
 
+def api_attach_ct_run(handler, q):
+    """Attach an existing completed tabpore results folder (containing summary.json and viewer/)
+    to the workspace so its real 3D micro-CT volume can drive disintegration predictions."""
+    from tabpore.app.server import HTTPError, add_results_folder
+
+    data = handler._body_json()
+    folder = str(data.get("folder") or "").strip()
+    if not folder:
+        raise HTTPError(400, "Provide the path to a completed tabpore results folder (containing summary.json)")
+    try:
+        rid = add_results_folder(handler.ws, Path(folder))
+    except FileNotFoundError as exc:
+        raise HTTPError(404, str(exc)) from exc
+    except Exception as exc:
+        raise HTTPError(400, str(exc)) from exc
+
+    info = handler.ws.run_info(rid, full=False) or {"id": rid, "state": "done"}
+    res_dir = handler.ws.results_dir(rid)
+    summary = _read_run_summary(res_dir)
+    if not summary:
+        raise HTTPError(400, "Attached folder has unreadable summary.json")
+    handler._json({
+        "id": rid,
+        "sample": info.get("sample") or summary.get("sample") or rid,
+        "created": info.get("created") or summary.get("created_utc"),
+        "has_real_ct_volume": bool(info.get("viewer")),
+        "structure": extract_structure_from_tabpore_run(info, summary),
+    })
+
+
+def api_run_demo_ct(handler, q):
+    """Run tabpore's real 3D segmentation + viewer export on a built-in synthetic micro-CT tablet
+    and register it in the workspace so users can test a real segmented CT scan immediately."""
+    from datetime import datetime
+
+    from tabpore.app.server import write_json
+    from tabpore.config import Config
+    from tabpore.pipeline import analyze
+    from tabpore.synthetic import make_tablet_phantom
+    from tabpore.viewer_data import export_viewer
+
+    sample = "demo_ct_tablet"
+    rid = handler.ws.new_run_id(sample)
+    run_dir = handler.ws.runs / rid
+    run_dir.mkdir(parents=True, exist_ok=True)
+
+    ph = make_tablet_phantom("small", porosity=0.16, voxel_size_um=20.0, seed=11)
+    cfg = Config(voxel_size_um=20.0, psd=False, network=False, viewer_data=True)
+    res = analyze(ph.volume, cfg, voxel_size_um=20.0)
+    summary = res.summary(sample)
+    write_json(run_dir / "summary.json", summary)
+    export_viewer(res, run_dir / "viewer", sample=sample)
+    write_json(run_dir / "job.json", {
+        "id": rid,
+        "sample": sample,
+        "created": datetime.now().isoformat(timespec="seconds"),
+        "input": {"path": "built-in tabpore CT phantom"},
+    })
+    write_json(run_dir / "status.json", {
+        "state": "done",
+        "result": {
+            "total_percent": summary["porosity"]["total_percent"],
+            "open_percent": summary["porosity"]["open_percent"],
+            "closed_percent": summary["porosity"]["closed_percent"],
+            "voxel_size_um": summary["voxel_size_um"],
+            "runtime_s": summary["runtime_s"],
+        },
+    })
+    info = handler.ws.run_info(rid, full=False) or {"id": rid, "state": "done", "viewer": True}
+    handler._json({
+        "id": rid,
+        "sample": sample,
+        "created": info.get("created"),
+        "has_real_ct_volume": bool(info.get("viewer")),
+        "structure": extract_structure_from_tabpore_run(info, summary),
+    })
+
+
 def api_preview(handler, q):
     """Evaluate a formulation + CT structure + parameter set with the fast scaling surrogate."""
     data = handler._body_json()
@@ -203,6 +281,8 @@ ROUTES = [
     ("GET", R(r"^/asd-static/(.+)$"), static_asset),
     ("GET", R(r"^/api/asd/schema$"), api_schema),
     ("POST", R(r"^/api/asd/ct_preview$"), api_ct_preview),
+    ("POST", R(r"^/api/asd/attach_ct_run$"), api_attach_ct_run),
+    ("POST", R(r"^/api/asd/run_demo_ct$"), api_run_demo_ct),
     ("POST", R(r"^/api/asd/simulate$"), api_simulate),
     ("POST", R(r"^/api/asd/calibrate$"), api_calibrate),
     ("POST", R(r"^/api/asd/parse_psd$"), api_parse_psd),

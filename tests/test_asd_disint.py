@@ -262,6 +262,19 @@ def test_disintegration_web_routes_and_security(tmp_path):
             ]
         })
         assert st == 200 and conv["asd_percolating"] is True
+
+        # Run a real tabpore CT segmentation via /api/asd/run_demo_ct and verify it drives /api/asd/simulate
+        st, demo_ct = c("POST", "/api/asd/run_demo_ct", {})
+        assert st == 200 and demo_ct["has_real_ct_volume"] is True
+        st, schema2 = c("GET", "/api/asd/schema")
+        assert st == 200 and any(r["id"] == demo_ct["id"] for r in schema2["ct_runs"])
+        st, sim_real = c("POST", "/api/asd/simulate", {"run_id": demo_ct["id"]})
+        assert st == 200 and sim_real["ct_origin"] == "tabpore_real_ct"
+
+        # Attaching an existing tabpore results folder works identically
+        res_folder = tmp_path / "ws" / "runs" / demo_ct["id"]
+        st, attached = c("POST", "/api/asd/attach_ct_run", {"folder": str(res_folder)})
+        assert st == 200 and attached["has_real_ct_volume"] is True
     finally:
         srv.jobs.shutdown()
         srv.shutdown()

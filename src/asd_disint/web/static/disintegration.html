@@ -79,11 +79,8 @@
       <div class="card ct-voxel-card">
         <div class="cv-top">
           <div>
-            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-              <h2 class="card-title">Micro-CT Scan Basis &amp; Simulation Voxel Scale</h2>
-              <a href="/" class="btn ghost sm" style="height:24px;padding:0 8px;font-size:11.5px">+ Analyze new CT scan in tabpore →</a>
-            </div>
-            <p class="card-sub">Every prediction runs on the full 3D voxelized tablet from a micro-CT scan. Solid components are mapped homogeneously inside CT solid voxels using each component's volume PSD.</p>
+            <h2 class="card-title">Micro-CT Scan Basis &amp; Simulation Voxel Scale</h2>
+            <p class="card-sub">Select a completed <b>tabpore</b> micro-CT scan (or attach a results folder) to run predictions directly on its full 3D segmented tablet, or pick a built-in benchmark.</p>
           </div>
           <div class="cv-voxel-pick">
             <span class="cv-lbl">Voxel size Δx</span>
@@ -100,7 +97,35 @@
           </div>
         </div>
 
-        <div class="ct-cards-row" id="ct-source-cards"></div>
+        <!-- Section A: User's Completed Micro-CT Scans from tabpore -->
+        <div class="ct-section-block">
+          <div class="ct-sec-head">
+            <span class="ct-sec-title">Your Completed Micro-CT Scans <span class="mono" id="ct-runs-count" style="color:var(--mute);font-weight:400">(0)</span></span>
+            <div class="ct-sec-actions">
+              <button type="button" class="btn ghost sm" id="btn-refresh-ct" title="Reload completed tabpore CT runs">↻ Refresh</button>
+              <button type="button" class="btn sm" id="btn-toggle-attach">Attach results folder…</button>
+              <button type="button" class="btn sm" id="btn-run-demo-ct">Run sample CT scan</button>
+              <a href="/" class="btn ghost sm">+ Analyze new CT scan →</a>
+            </div>
+          </div>
+
+          <div class="attach-bar" id="attach-ct-bar" hidden>
+            <input type="text" id="attach-ct-path" placeholder="Path to completed tabpore results folder (containing summary.json & viewer/)" aria-label="tabpore results folder path">
+            <button type="button" class="btn primary sm" id="btn-attach-ct-go">Attach CT scan</button>
+            <button type="button" class="btn ghost sm" id="btn-attach-ct-cancel">Cancel</button>
+          </div>
+
+          <div class="ct-cards-row" id="ct-user-cards"></div>
+        </div>
+
+        <!-- Section B: Published Validation Benchmarks -->
+        <div class="ct-section-block">
+          <div class="ct-sec-head">
+            <span class="ct-sec-title">Built-in Published Benchmarks</span>
+          </div>
+          <div class="ct-cards-row" id="ct-source-cards"></div>
+        </div>
+
         <div class="ct-metrics-strip" id="ct-metrics-strip"></div>
       </div>
 

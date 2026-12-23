@@ -686,8 +686,10 @@ function renderQueueList(runs) {
     }
 
     const acts = el('div', {class: 'run-acts'});
-    if (r.state === 'done') acts.append(el('a', {class: 'btn dark-cta sm', href, text: 'Open results'}));
-    else acts.append(el('a', {class: 'btn sm', href, text: live ? 'Progress' : 'Details'}));
+    if (r.state === 'done') {
+      acts.append(el('a', {class: 'btn dark-cta sm', href, text: 'Open results'}));
+      acts.append(el('a', {class: 'btn sm', href: '/disintegration?run=' + encodeURIComponent(r.id), text: 'Disintegration →'}));
+    } else acts.append(el('a', {class: 'btn sm', href, text: live ? 'Progress' : 'Details'}));
     if (!r.external && !live) acts.append(el('a', {class: 'btn sm', href: '#new?from=' + encodeURIComponent(r.id), text: 'Re-run'}));
     if (!live) {
       const del = el('button', {type: 'button', class: 'btn ghost sm icon-only', 'aria-label': 'Delete ' + r.sample, title: 'Delete', onclick: () => delRun(r)});

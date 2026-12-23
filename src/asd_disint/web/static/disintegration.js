@@ -319,44 +319,83 @@
   }
 
   function renderCtSourceCards() {
-    const wrap = $('ct-source-cards');
-    const items = [];
-    // Real tabpore micro-CT runs appear FIRST as primary prediction basis!
-    for (const r of (state.schema.ct_runs || [])) {
-      const s = r.structure;
-      items.push({
-        key: 'run:' + r.id,
-        title: `Micro-CT · ${r.sample}`,
-        badge: r.has_real_ct_volume ? 'Real 3D CT' : 'CT Summary',
-        sub: `ε_open ${s.open_porosity_pct}% · R_e ${s.effective_radius_um} µm · voxel ${s.voxel_size_um} µm`,
-        note: r.has_real_ct_volume
-          ? 'Segmented full 3D tablet directly from tabpore micro-CT scan'
-          : 'Porosity & pore network extracted from completed tabpore run',
-      });
+    const userWrap = $('ct-user-cards');
+    const benchWrap = $('ct-source-cards');
+    const runs = state.schema.ct_runs || [];
+    const cntEl = $('ct-runs-count');
+    if (cntEl) cntEl.textContent = `(${runs.length})`;
+
+    if (userWrap) {
+      if (!runs.length) {
+        userWrap.innerHTML = `
+          <div class="ct-empty-hint">
+            <span>No completed <b>tabpore</b> micro-CT scans in this workspace yet. Run a scan in <b>Pores (CT)</b>, attach an existing results folder, or click <b>Run sample CT scan</b> above to segment a real 3D tablet volume.</span>
+          </div>
+        `;
+      } else {
+        userWrap.innerHTML = runs.map((r) => {
+          const s = r.structure;
+          const key = 'run:' + r.id;
+          return `
+            <button type="button" class="ct-card real-ct ${state.sourceKey === key ? 'selected' : ''}" data-src="${esc(key)}">
+              <div class="ct-card-title">
+                <span>${esc(r.sample)}</span>
+                <span class="perc-chip ok">${r.has_real_ct_volume ? 'Real 3D CT' : 'CT Summary'}</span>
+              </div>
+              <div class="ct-card-sub">ε_open ${s.open_porosity_pct}% · ε_closed ${s.closed_porosity_pct}% · R_e ${s.effective_radius_um} µm · vox ${s.voxel_size_um} µm</div>
+              <div class="ct-card-note">${r.has_real_ct_volume ? 'Full segmented 3D micro-CT voxel volume loaded from tabpore viewer/' : 'Porosity & geometry extracted from tabpore summary.json'}</div>
+            </button>
+          `;
+        }).join('');
+        userWrap.querySelectorAll('.ct-card').forEach((btn) => {
+          btn.addEventListener('click', () => loadSource(btn.dataset.src, false));
+        });
+      }
     }
-    for (const ex of state.schema.exemplars) {
+
+    benchWrap.innerHTML = state.schema.exemplars.map((ex) => {
       const s = ex.structure;
-      items.push({
-        key: ex.id,
-        title: ex.short_name,
-        badge: `Benchmark · ${ex.formulation.length} comp`,
-        sub: `ε_open ${s.open_porosity_pct}% · R_e ${s.effective_radius_um} µm · σ_t ${s.dry_tensile_mpa} MPa`,
-        note: ex.process,
-      });
-    }
-    wrap.innerHTML = items.map((it) => `
-      <button type="button" class="ct-card ${state.sourceKey === it.key ? 'selected' : ''}" data-src="${esc(it.key)}">
-        <div class="ct-card-title">
-          <span>${esc(it.title)}</span>
-          <span class="mode-badge">${esc(it.badge)}</span>
-        </div>
-        <div class="ct-card-sub">${esc(it.sub)}</div>
-        <div class="ct-card-note">${esc(it.note)}</div>
-      </button>
-    `).join('');
-    wrap.querySelectorAll('.ct-card').forEach((btn) => {
+      return `
+        <button type="button" class="ct-card ${state.sourceKey === ex.id ? 'selected' : ''}" data-src="${esc(ex.id)}">
+          <div class="ct-card-title">
+            <span>${esc(ex.short_name)}</span>
+            <span class="mode-badge">${ex.formulation.length} comp</span>
+          </div>
+          <div class="ct-card-sub">ε_open ${s.open_porosity_pct}% · R_e ${s.effective_radius_um} µm · σ_t ${s.dry_tensile_mpa} MPa</div>
+          <div class="ct-card-note">${esc(ex.process)}</div>
+        </button>
+      `;
+    }).join('');
+    benchWrap.querySelectorAll('.ct-card').forEach((btn) => {
       btn.addEventListener('click', () => loadSource(btn.dataset.src, false));
     });
+  }
+
+  function rebuildScanSwitchDropdown() {
+    const sw = $('scan-switch');
+    if (!sw || !state.schema) return;
+    sw.innerHTML = [
+      ...(state.schema.ct_runs || []).map((r) => `<option value="run:${esc(r.id)}">Micro-CT · ${esc(r.sample)}</option>`),
+      ...state.schema.exemplars.map((e) => `<option value="${esc(e.id)}">${esc(e.short_name)}</option>`),
+    ].join('');
+    sw.value = state.sourceKey;
+  }
+
+  async function refreshCtRuns(selectRunId) {
+    try {
+      const resp = await fetch('/api/asd/schema', { credentials: 'same-origin' });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      state.schema = await resp.json();
+      rebuildScanSwitchDropdown();
+      renderCtSourceCards();
+      if (selectRunId) {
+        loadSource('run:' + selectRunId, true);
+      } else {
+        toast(`Loaded ${(state.schema.ct_runs || []).length} completed tabpore CT scan(s)`);
+      }
+    } catch (e) {
+      toast(`Failed to refresh CT scans: ${e.message}`);
+    }
   }
 
   function renderCtMetricsStrip() {
@@ -1541,6 +1580,66 @@
     });
 
     $('scan-switch').addEventListener('change', (e) => loadSource(e.target.value, true));
+
+    // Your Completed CT Scans toolbar actions
+    $('btn-refresh-ct')?.addEventListener('click', () => refreshCtRuns(null));
+    $('btn-toggle-attach')?.addEventListener('click', () => {
+      const bar = $('attach-ct-bar');
+      if (bar) { bar.hidden = !bar.hidden; if (!bar.hidden) $('attach-ct-path')?.focus(); }
+    });
+    $('btn-attach-ct-cancel')?.addEventListener('click', () => {
+      const bar = $('attach-ct-bar');
+      if (bar) bar.hidden = true;
+    });
+    $('btn-attach-ct-go')?.addEventListener('click', async () => {
+      const folder = ($('attach-ct-path')?.value || '').trim();
+      if (!folder) { toast('Enter the path to a completed tabpore results folder.'); return; }
+      const btn = $('btn-attach-ct-go');
+      btn.disabled = true;
+      btn.textContent = 'Attaching…';
+      try {
+        const resp = await fetch('/api/asd/attach_ct_run', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ folder }),
+        });
+        const body = await resp.json().catch(() => ({}));
+        if (!resp.ok) throw new Error(body.error || `HTTP ${resp.status}`);
+        $('attach-ct-bar').hidden = true;
+        $('attach-ct-path').value = '';
+        await refreshCtRuns(body.id);
+        toast(`Attached CT scan "${body.sample}"`);
+      } catch (err) {
+        toast(`Could not attach CT folder: ${err.message}`);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Attach CT scan';
+      }
+    });
+    $('btn-run-demo-ct')?.addEventListener('click', async () => {
+      const btn = $('btn-run-demo-ct');
+      btn.disabled = true;
+      const oldTxt = btn.textContent;
+      btn.textContent = 'Segmenting 3D CT…';
+      try {
+        const resp = await fetch('/api/asd/run_demo_ct', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{}',
+        });
+        const body = await resp.json().catch(() => ({}));
+        if (!resp.ok) throw new Error(body.error || `HTTP ${resp.status}`);
+        await refreshCtRuns(body.id);
+        toast(`Segmented real 3D CT scan "${body.sample}" and loaded into simulator`);
+      } catch (err) {
+        toast(`Demo CT scan failed: ${err.message}`);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = oldTxt;
+      }
+    });
 
     // Voxel size buttons
     document.querySelectorAll('#voxel-size-group .seg-btn').forEach((b) => {

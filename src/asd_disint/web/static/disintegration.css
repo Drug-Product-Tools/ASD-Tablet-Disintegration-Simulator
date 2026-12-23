@@ -181,6 +181,35 @@ html.dark {
 }
 .seed-inline input { width: 66px; height: 30px; padding: 0 7px; font-size: 12px; font-family: var(--font-mono); text-align: right; }
 
+.ct-section-block { display: grid; gap: 8px; }
+.ct-sec-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.ct-sec-title { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-2); }
+.ct-sec-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.attach-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: 9px;
+  border: 1px solid var(--acc-border);
+  background: var(--acc-soft);
+}
+.attach-bar input { flex: 1; min-width: 240px; height: 30px; padding: 0 9px; font-size: 12px; font-family: var(--font-mono); }
+.ct-empty-hint {
+  grid-column: 1 / -1;
+  padding: 11px 14px;
+  border-radius: 9px;
+  border: 1px dashed var(--rule-2);
+  background: var(--surface-2);
+  font-size: 12px;
+  color: var(--mute);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .ct-cards-row {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -200,6 +229,8 @@ html.dark {
 }
 .ct-card:hover { border-color: var(--acc-border); }
 .ct-card.selected { border-color: var(--acc); background: var(--acc-soft); }
+.ct-card.real-ct { border-color: rgba(5, 150, 105, .40); }
+.ct-card.real-ct.selected { border-color: var(--ok); background: rgba(5, 150, 105, .09); }
 .ct-card-title { font-size: 13px; font-weight: 600; color: var(--ink-strong); display: flex; justify-content: space-between; align-items: center; gap: 6px; }
 .ct-card-sub { font: 400 11px/1.35 var(--font-mono); color: var(--mute); }
 .ct-card-note { font-size: 11.5px; color: var(--ink-2); line-height: 1.4; }
