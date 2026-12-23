@@ -9,8 +9,6 @@
 - **3D pore channel network & illustrative water model:** pore centrelines mapped as open and closed channels with widths, tortuosity, and a capillary (Lucas–Washburn) illustration of how water reaches resolved open pores ([see limitations](#the-water-model-is-an-illustration-not-a-prediction)).
 - **Whole tablets on a normal computer:** automatic slab-based **low-memory mode** produces voxel-for-voxel identical results using < 5 GB RAM for 0.9-billion-voxel scans instead of ~30 GB. Everything runs **100 % locally**—your scans never leave your computer.
 
-![tabpore Results Inspector showing headline porosity metrics and synchronized orthogonal slices](docs/images/app_results.png)
-
 ---
 
 ## Quick Installation Guide (No Coding Required)
@@ -96,8 +94,6 @@ Click **New analysis** in the top bar to walk through five quick steps:
 3. **Analysis goals** — Choose 2D/3D pore measurements and whether to compute the illustrative 3D water-channel model.
 4. **Parameters & Interactive Slice Calibration** — Preview segmentation **live** on your scan slice (`Overlay`, `Split`, or `Mask`), compare methods (`Otsu`, `Multi-Otsu`, `ISO-50`, `Manual`), or **click pores and powders directly on the slice** (with an adjustable `1–7 px` hollow sample circle; click any marker again to remove it) to calibrate the threshold interactively before running.
 5. **Review & run** — Check the runtime and memory estimate (low-memory slab mode turns on automatically when needed), start or queue the run, and watch live step-by-step progress.
-
-![Step 2 of the guided setup wizard: interactive top/bottom slice cropping and voxel calibration](docs/images/app_setup.png)
 
 ### 2. Explore & Compare Results
 
