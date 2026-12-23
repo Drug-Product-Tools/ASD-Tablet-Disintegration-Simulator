@@ -1,35 +1,116 @@
 # ASD Tablet Disintegration Simulator
 
-**Predicts disintegration mechanisms and kinetics of amorphous solid dispersion (ASD) tablets directly on top of X-ray micro-CT pore structures. Built as an add-on to [`tabpore`](https://github.com/Drug-Product-Tools/Tablet_uCT_scan).**
+**Interactive 3D mechanistic simulator for visualizing and understanding amorphous solid dispersion (ASD) tablet disintegration directly on top of X-ray micro-CT pore structures — built as an add-on to [`tabpore`](https://github.com/Drug-Product-Tools/Tablet_uCT_scan).**
+
+> [!IMPORTANT]
+> **Intended Use — Visualization & System Understanding Only**
+>
+> This tool is built **for visualization purposes and understanding how ASD tablet disintegration systems work** — helping formulation and drug-product scientists explore how micro-CT pore architecture, composition, particle-size distribution, capillary wicking, polymer gel-layer sealing, salting-out, and disintegrant swelling compete in 3D.
+>
+> **It is not a validated quantitative or regulatory substitute for experimental USP ⟨701⟩ disintegration testing.** Uncalibrated disintegration times are illustrative order-of-magnitude estimates; the primary outputs are **3D spatial dynamics**, **relative comparisons across formulations/porosities**, and **mechanism bottleneck rankings**.
 
 > [!NOTE]
-> This repository started from `tabpore` (`Tablet_uCT_scan`). Its full commit history is preserved and `tabpore` remains intact in `src/tabpore/`.
-> The ASD disintegration engine, literature parameter catalog, and web UI live in [`src/asd_disint/`](src/asd_disint/) and [`docs/asd_literature/`](docs/asd_literature/).
-> To pull in later `tabpore` updates: `git fetch upstream && git merge upstream/main`.
+> This repository started from [`tabpore`](https://github.com/Drug-Product-Tools/Tablet_uCT_scan). Its full commit history is preserved and `tabpore` remains intact in [`src/tabpore/`](src/tabpore/). The ASD simulator engine, 3D exporter, literature parameter catalog, and web UI live in [`src/asd_disint/`](src/asd_disint/) and [`docs/asd_literature/`](docs/asd_literature/). To pull upstream `tabpore` updates: `git fetch upstream && git merge upstream/main`.
 
-### Quick Start (Local Browser App)
+### Contents
 
-```bash
-pip install -e .
-python -m tabpore app
-```
-
-Open the printed URL and click **Disintegration** in the top navigation bar (or open `/disintegration`).
-
-### 4-Step Desktop Workflow
-
-1. **Formulation & Voxels (`1`)** — Choose a completed `tabpore` micro-CT scan (or a built-in validation exemplar: Ghanizadeh Tabriz et al. 2023 Scan A / Scan B, or the 5-component 66% HPMC ASD benchmark), pick the simulation voxel size $\Delta x \in \{10, 25, 50, 100\}\ \mu\text{m}$, build your formulation ($w\% \to \text{true } v\%$), and inspect the live 2D **Voxel-Scale Homogeneous Blend** preview.
-2. **Component Params & Run (`2`)** — Click each added component (or *Tablet Matrix, Medium & Endpoint*) to edit only its relevant physics parameters (shaded green literature bands where quantified; `User input` sliders where literature values are open), then click **▶ Run 3D Disintegration Simulation**.
-3. **Results & Top-5 Levers (`3`)** — Inspect the interactive 3D micro-CT voxel CA tablet (defaults to **Full tablet**, with **Cut-away** / **Mid-slice** and **Disintegration / CT Pores / PSD Blend** modes), synced 4-curve kinetics plot, **What limits disintegration** knock-out bottleneck ranking (primary output), uncalibrated disintegration time range (secondary output), and the auto-ranked **Top 5 Highest-Impact Parameters** with one-click re-run. Export 3D simulations directly as a **ParaView (`.pvd`/`.vti`) + ImageJ/Fiji (4D `.tif`) + NumPy (`.npy`) + CSV `.zip` bundle**, high-res **3D `.png`**, or animated **`.webm` video**.
-4. **Compare & Calibrate (`4`)** — Pin scenarios side by side (including 1-click *Scan A vs Scan B + Rescued* benchmark) and run **Phase 2 USP ⟨701⟩ calibration** to fit the open gel growth constant $k_{\text{gel}}$ to a single measured disintegration time.
+- [1. How to Use](#1-how-to-use)
+  - [Install & Update](#install--update)
+  - [Loading Your Own Micro-CT Scan](#loading-your-own-micro-ct-scan)
+  - [4-Step Desktop Workflow](#4-step-desktop-workflow)
+  - [Exporting 3D Simulations](#exporting-3d-simulations)
+  - [Python API](#python-api)
+- [2. Methods & Governing Equations](#2-methods--governing-equations)
+- [3. Limitations & Model Assumptions](#3-limitations--model-assumptions)
+- [Upstream `tabpore` Documentation](#tabpore)
 
 ---
 
-## Governing Equations & 3D Voxel CA Methods
+## 1. How to Use
 
-All equations implemented in [`src/asd_disint/engine.py`](src/asd_disint/engine.py) and [`src/asd_disint/parameters.py`](src/asd_disint/parameters.py) follow our literature synthesis ([`docs/asd_literature/README.md`](docs/asd_literature/README.md), [`docs/asd_literature/parameters.md`](docs/asd_literature/parameters.md)). Parameters without universal literature consensus ($t_{\text{gel}}, k_{\text{gel}}, \alpha_{\text{wet}}, \sigma_{\text{tack}}, \sigma_{\text{eff}}, \Delta\theta_{\text{lub}}, \sigma_{\text{swell,max}}, S_{\text{poly}}, k_{\text{salt}}$) are exposed as explicit user-adjustable inputs.
+### Install & Update
 
-### 1. Weight-to-True-Volume Fraction & Volume Particle-Size Distribution (PSD)
+**Quick install (no Git required):**
+
+```bash
+# macOS / Linux
+pip install --upgrade --force-reinstall https://github.com/Drug-Product-Tools/ASD-Tablet-Disintegration-Simulator/archive/refs/heads/main.zip
+
+# Windows (PowerShell / Command Prompt)
+py -m pip install --upgrade --force-reinstall https://github.com/Drug-Product-Tools/ASD-Tablet-Disintegration-Simulator/archive/refs/heads/main.zip
+```
+
+**Developer / editable install (with Git):**
+
+```bash
+git clone https://github.com/Drug-Product-Tools/ASD-Tablet-Disintegration-Simulator.git
+cd ASD-Tablet-Disintegration-Simulator
+pip install -e .
+```
+
+To pull future updates in a cloned folder:
+
+```bash
+git pull origin main
+pip install -e . --no-deps
+```
+
+**Launch the local browser app:**
+
+```bash
+python -m tabpore app
+```
+
+Open the printed local URL (typically `http://127.0.0.1:8765`) and click **Disintegration** in the top navigation bar (or go directly to `/disintegration`).
+
+### Loading Your Own Micro-CT Scan
+
+You can drive the simulator directly from any reconstructed tablet scan processed by `tabpore` (real micro-CT slices or 3D TIFF/NRRD/NIfTI volumes):
+
+1. **From the `tabpore` run queue** — run your micro-CT scan in `tabpore` (with `--viewer-data` or through the web app), then click **`Disintegration →`** next to any completed scan.
+2. **From the 3D pore viewer** — open any completed run at `/view?run=...` and click **`Simulate disintegration →`** in the top bar.
+3. **Inside Tab 1 of the simulator** — select a scan from **Your Completed Micro-CT Scans**, click **`↻ Refresh`** after a new run finishes, click **`Attach results folder…`** to load a `tabpore` output directory stored elsewhere on disk, or click **`Run sample CT scan`** to generate and segment a synthetic 3D tablet CT on the fly.
+
+### 4-Step Desktop Workflow
+
+1. **`1 · Formulation & Voxels`** — Pick a completed `tabpore` micro-CT scan (or a built-in literature exemplar: Ghanizadeh Tabriz et al. 2023 Scan A / Scan B, or the 5-component 66% HPMC ASD benchmark), choose the simulation voxel size $\Delta x \in \{10, 25, 50, 100\}\ \mu\text{m}$, add formulation components ($w\% \to \text{true } v\%$), set each component's **volume PSD** (`D10 / D50 / D90` or upload an empirical laser-diffraction CSV), and inspect both the **full 3D voxelized CT tablet** and the **2D voxel-scale homogeneous blend** preview.
+2. **`2 · Component Params & Run`** — Click each added component (or *Tablet Matrix, Medium & Endpoint*) to edit only the physics parameters belonging to that component. Quantified literature ranges appear as shaded green bands; parameters lacking universal literature values are clearly labeled **`User input`**. Click **▶ Run 3D Disintegration Simulation**.
+3. **`3 · Results & Top-5 Levers`** — Scrub or play the interactive **3D micro-CT voxel CA tablet** (defaults to **Full tablet**, with **Cut-away** and **Mid-slice** views and **Disintegration / CT Pores / PSD Blend** color modes), inspect the synced 4-curve kinetics plot, review **What limits disintegration** (knock-out bottleneck ranking, primary output) and the illustrative disintegration time range (secondary output), and interactively test the auto-ranked **Top 5 Highest-Impact Parameters** with one-click re-run.
+4. **`4 · Compare & Calibrate`** — Pin runs side by side (including a 1-click *Scan A vs Scan B + Rescued* comparison) and optionally run **Phase 2 USP ⟨701⟩ calibration** to anchor the open gel-growth constant $k_{\text{gel}}$ to a single experimental disintegration time.
+
+### Exporting 3D Simulations
+
+From the **3D Micro-CT Voxel CA** card in Tab 3, you can export the full time-evolving 3D simulation for external visualization, presentations, or further analysis:
+
+- **`↓ Export 3D Bundle (.zip)`** — Downloads a complete archive containing:
+  - **ParaView / 3D Slicer time series** (`paraview/simulation.pvd` + `paraview/frame_00.vti` …) with calibrated physical µm voxel spacing and cell-centered `ca_state`, `psd_phase`, and `ct_label` fields.
+  - **ImageJ / Fiji / Avizo TIFF stacks** (`imagej/ca_states_4d_tzyx.tif` 4D `T × Z × Y × X` hyperstack, plus 3D `imagej/ct_labels_zyx.tif` and `imagej/psd_phases_zyx.tif`).
+  - **Raw NumPy arrays** (`numpy/ca_states_tzyx.npy`, `numpy/psd_phases_zyx.npy`, `numpy/ct_labels_zyx.npy`, `numpy/frame_times_s.npy`).
+  - **Tabular summaries & metadata** (`tables/kinetics.csv`, `tables/bottlenecks.csv`, `tables/formulation.csv`, `summary.json`, `README_EXPORT.txt`).
+- **`Save 3D PNG`** — Saves a high-resolution snapshot of the current 3D view.
+- **`Record 3D Video (.webm)`** — Records an animated 3D time-lapse across all simulation frames directly in the browser.
+
+### Python API
+
+```python
+from asd_disint import simulate_disintegration, export_3d_bundle
+
+payload = {"exemplar_id": "exemplar_scan_a"}
+result = simulate_disintegration(payload)
+
+print("Primary bottleneck:", result["bottlenecks"][0]["title"])
+print("Illustrative median time (s):", result["predicted_time"]["median_s"])
+
+export_3d_bundle(result, "asd_3d_export.zip", payload=payload)
+```
+
+---
+
+## 2. Methods & Governing Equations
+
+All equations implemented in [`src/asd_disint/engine.py`](src/asd_disint/engine.py) and [`src/asd_disint/parameters.py`](src/asd_disint/parameters.py) are synthesized from our ASD disintegration literature review ([`docs/asd_literature/README.md`](docs/asd_literature/README.md), [`docs/asd_literature/parameters.md`](docs/asd_literature/parameters.md)). Parameters without universal literature consensus ($t_{\text{gel}}, k_{\text{gel}}, \alpha_{\text{wet}}, \sigma_{\text{tack}}, \sigma_{\text{eff}}, \Delta\theta_{\text{lub}}, \sigma_{\text{swell,max}}, S_{\text{poly}}, k_{\text{salt}}$) are exposed explicitly as user-adjustable inputs.
+
+### 2.1 Weight-to-True-Volume Fraction & Volume Particle-Size Distribution (PSD)
 
 Micro-CT phase occupancy and percolation depend on **true solid volume fraction** $\phi_i$, not weight fraction $w_i$:
 
@@ -45,9 +126,9 @@ $$F_{V,i}(d) = \Phi\!\left(\frac{\ln d - \mu_i}{\sigma_{\pm,i}}\right), \qquad \
 
 - **From actual measured PSD data** — uploaded or pasted laser-diffraction volume bins $\{(d_k, v_k)\}$ integrated directly on the empirical cumulative volume curve.
 
-### 2. Full Voxelized Micro-CT Tablet Basis & Continuous PSD Voxel Mapping
+### 2.2 Full Voxelized Micro-CT Tablet Basis & Continuous PSD Voxel Mapping
 
-Every prediction runs directly on the **full 3D voxelized micro-CT tablet** (loaded from a completed `tabpore` scan's segmented `viewer/labels_*.png` atlas or `labels.npy` with structure-preserving resampling that maintains tablet silhouette, open pores, and closed pores). Because conventional X-ray micro-CT resolves **pore vs. solid** ($\varepsilon_{\text{open}}, \varepsilon_{\text{closed}}$) without distinguishing organic excipients of similar attenuation, each component's solid volume splits continuously at the voxel Nyquist cutoff $d_{\text{res}} = 1.4\,\Delta x$:
+Every simulation runs directly on the **full 3D voxelized micro-CT tablet** (loaded from a completed `tabpore` scan's segmented `viewer/labels_*.png` atlas or `labels.npy` with structure-preserving resampling that maintains tablet silhouette, open pores, and closed pores). Because conventional X-ray micro-CT resolves **pore vs. solid** ($\varepsilon_{\text{open}}, \varepsilon_{\text{closed}}$) without distinguishing organic excipients of similar attenuation, each component's solid volume splits continuously at the voxel Nyquist cutoff $d_{\text{res}} = 1.4\,\Delta x$:
 
 $$f_{\text{res},i}(\Delta x) = 1 - F_{V,i}(1.4\,\Delta x), \qquad f_{\text{sub},i}(\Delta x) = F_{V,i}(1.4\,\Delta x)$$
 
@@ -56,13 +137,13 @@ $$\phi_{\text{res},i} = \phi_i\,f_{\text{res},i}, \qquad \phi_{\text{sub},i} = \
 - **Resolved coarse tail** ($\phi_{\text{res},i}$, $d \ge 1.4\,\Delta x$): seeded inside CT solid voxels (`labels == 1`) as **polydisperse 3D particle domains** whose diameters are sampled directly from the upper tail of $F_{V,i}(d)$.
 - **Sub-voxel fines** ($\phi_{\text{sub},i}$, $d < 1.4\,\Delta x$): homogenized across the fine-matrix effective medium inside the CT solid mask.
 
-### 3. Corrected 3D Site Percolation Threshold
+### 2.3 Corrected 3D Site Percolation Threshold
 
 Continuous ASD polymer gel locking requires a spanning polymer backbone across the 3D solid network. Rather than using Leuenberger compaction relative density ($\rho_c \approx 0.44\text{--}0.60$), the engine checks **direct 3D 6-connected spanning** on the generated ASD voxel map and references the 3D simple-cubic site percolation threshold $p_c \approx 0.3116$ (overlapping continuum spheres $\approx 0.2895$):
 
 $$f_{\text{perc}} = \begin{cases} 1, & \text{ASD spans 3D lattice or } \phi_{\text{ASD}} \ge p_c \\ \max\!\left(0.12,\ (\phi_{\text{ASD}} / p_c)^2\right), & \text{otherwise} \end{cases}$$
 
-### 4. Capillary Water Ingress (Young–Laplace, Kozeny–Carman & Modified Washburn)
+### 2.4 Capillary Water Ingress (Young–Laplace, Kozeny–Carman & Modified Washburn)
 
 Capillary driving pressure across an open pore throat of effective radius $R_e$ and Poiseuille/Darcy permeability follow:
 
@@ -74,7 +155,7 @@ $$D_w = \frac{\varepsilon_{\text{eff}}}{\tau^2}\,\frac{\gamma R_e \cos\theta_{\t
 
 Gel-induced viscosity drag slows wicking via $t_{\text{wick,eff}} = t_{\text{wick,0}}\left[1 + 1.55\,f_{\text{gel}}\log_{10}(\eta_{\text{gel}}/\eta_w + 1)\right]$, shifting the anomalous wetting front $L(t) = k t^m$ from Darcy ($m \approx 0.50$) toward Case II gel-relaxation control ($m \to 1.0$).
 
-### 5. Polymer Gel Layer Growth & Pore Throat Sealing
+### 2.5 Polymer Gel Layer Growth & Pore Throat Sealing
 
 Upon water arrival ($t > t_{\text{wet}}(\mathbf{x}) + t_{\text{gel}}$), hydrated ASD polymer voxels grow a viscous gel front diffusively:
 
@@ -84,17 +165,17 @@ An open pore throat of local inscribed radius $R_{\text{throat}}(\mathbf{x})$ tr
 
 $$t_{\text{seal}} = t_{\text{gel}} + \left(\frac{R_e}{1.4\,k_{\text{gel,eff}}}\right)^2, \qquad \frac{G}{W} = \frac{t_{\text{wick,0}}}{t_{\text{seal}}}, \qquad f_{\text{gel}} = f_{\text{perc}}\left(1 - e^{-1.05\,G/W}\right)(1 - 0.85\,S_{\text{salt}})$$
 
-### 6. Salt Dissolution & Hofmeister Salting-Out Gel Suppression
+### 2.6 Salt Dissolution & Hofmeister Salting-Out Gel Suppression
 
 Kosmotropic salts (e.g., $\text{KCl}, \text{NaCl}, \text{Na}_2\text{SO}_4$) dissolve rapidly following Nernst–Brunner kinetics ($dC/dt = k_{\text{salt}}(C_s - C)$) and depress the polymer cloud point linearly with Hofmeister slope $\alpha_H = dT_{\text{cp}}/dc_{\text{salt}}$ ($\text{K/M}$, e.g. $-20.6\ \text{K/M}$ for $\text{Cl}^-$, $-72.9\ \text{K/M}$ for $\text{SO}_4^{2-}$):
 
 $$\Delta T_{\text{cp}} = \alpha_H\, c_{\text{salt}}$$
 
-Combined with the user-adjustable polymer salt sensitivity $S_{\text{poly}}$ (1.0 for HPMC, configurable for PVPVA/HPMCAS/HPC), the resulting salting-out gel suppression factor is:
+Combined with the user-adjustable polymer salt sensitivity $S_{\text{poly}}$ (`1.0` for HPMC; configurable for PVPVA/HPMCAS/HPC/Soluplus), the resulting salting-out gel suppression factor is:
 
 $$S_{\text{salt}} = \mathrm{clip}\!\left(1 - \exp\!\left[-18\,\phi_{\text{salt}}\,S_{\text{poly}}\left(0.45 + 0.55\,\frac{\max(0,-\alpha_H)}{25}\right)\sqrt{\frac{k_{\text{salt}}}{18}}\right],\ 0,\ 0.92\right)$$
 
-### 7. Swelling Stress, Dry-to-Wet Cohesion & Fracture Margin
+### 2.7 Swelling Stress, Dry-to-Wet Cohesion & Fracture Margin
 
 Dry tablet tensile strength (Fell–Newton / Rumpf scaling $\sigma_t = 2F/(\pi D h)$) degrades upon wetting while hydrated ASD gel adds polymer tack:
 
@@ -107,7 +188,7 @@ $$\sigma_{\text{swell}} = \sigma_{\text{swell,max}}\left(\frac{\phi_{\text{dis}}
 - **$M_\sigma \ge 1$**: rapid **crack-driven fragmentation** once wicking activates interior disintegrant pockets.
 - **$M_\sigma < 1$**: slow **surface erosion / gel-locked** breakdown governed by gel viscosity barrier and solid consolidation.
 
-### 8. 3D Connected-Fragment Endpoint, Knock-Out Ranking & Calibration
+### 2.8 3D Connected-Fragment Endpoint, Knock-Out Ranking & Calibration
 
 At each CA timestep, 3D 6-connected components of intact solid voxels are sized by equivalent sphere diameter:
 
@@ -118,6 +199,20 @@ Disintegration completes when $D_{\max}(t) \le D_{\text{mesh}}$ (USP ⟨701⟩ d
 $$\text{Share}_m = \frac{\max\!\left(0,\ t_{\text{base}} - t_{\text{KO},m}\right)}{\sum_j \max\!\left(0,\ t_{\text{base}} - t_{\text{KO},j}\right)} \times 100\%$$
 
 In **Phase 2 calibration**, a single experimental USP disintegration time $t_{\text{USP}}$ is matched by minimizing $|t_{\text{sim}}(k_{\text{gel}}) - t_{\text{USP}}|$ over $k_{\text{gel}} \in [0.1, 20]\ \mu\text{m/s}^{1/2}$.
+
+---
+
+## 3. Limitations & Model Assumptions
+
+This simulator is designed as an **interactive mechanistic visualizer and hypothesis-generation workbench** to help understand how pore geometry and formulation levers interact. Keep the following physical and modeling limitations in mind when interpreting results:
+
+- **Visualization & system understanding, not quantitative prediction:** Uncalibrated disintegration times are order-of-magnitude mechanistic illustrations, not predictions of exact USP ⟨701⟩ pass/fail times. Always treat **relative trends**, **3D wetting/gel-blocking patterns**, and **bottleneck rankings** as the primary insight, and confirm formulation decisions experimentally.
+- **Unquantified & user-specified kinetic parameters:** Several governing terms do not have universal, formulation-independent literature constants — notably gel lag ($t_{\text{gel}}$), diffusive gel growth rate ($k_{\text{gel}}$), wet tensile-strength retention ($\alpha_{\text{wet}}$), hydrated polymer tack ($\sigma_{\text{tack}}$), effervescent stress ($\sigma_{\text{eff}}$), lubricant contact-angle shift ($\Delta\theta_{\text{lub}}$), peak disintegrant swelling stress ($\sigma_{\text{swell,max}}$), and salt dissolution constant ($k_{\text{salt}}$). Default values are plausible starting points for exploring behavior, not measured material constants for a specific lot.
+- **Polymer-specific Hofmeister salt data are sparse:** Published quantitative cloud-point depression slopes ($\alpha_H$) exist primarily for **HPMC**. Extending salting-out behavior to other ASD polymers (PVPVA, HPMCAS, HPC, Soluplus) relies on the user-adjustable sensitivity multiplier $S_{\text{poly}}$ rather than direct polymer-salt thermodynamic measurements.
+- **Micro-CT chemical blindness & homogeneity assumption:** Conventional X-ray absorption micro-CT separates **pore vs. solid**, not individual organic excipients (ASD, MCC, HPMC, croscarmellose, etc. have nearly identical X-ray attenuation). Solid phases are therefore placed **homogeneously and stochastically** inside the CT solid mask according to their volume PSDs. Real spatial non-uniformities — such as segregated granules, dry-granulation ribbons, film coatings, or punch-face over-lubrication — are not chemically resolved by the scan.
+- **Coarsened 3D cellular-automaton lattice & reduced-order physics:** To remain interactive on a standard desktop/laptop, full-resolution micro-CT tablets are resampled onto a coarser 3D CA grid (~24–44 voxels laterally) while preserving outer geometry and bulk open/closed porosity. Liquid ingress uses effective Washburn/Darcy arrival times rather than coupled multiphase CFD, and tablet breakup uses stress-margin/cohesion rules rather than full elastoplastic finite-element fracture mechanics.
+- **Idealized wetting & hydrodynamic boundary conditions:** All exterior tablet surfaces are assumed to wet simultaneously at $t = 0$. The model omits USP basket agitation and fluid shear variability, guided disk impacts, local micro-environmental pH gradients, API crystallization/precipitation kinetics, and full dissolution sink hydrodynamics.
+- **Calibration scope (Phase 2):** Anchoring $k_{\text{gel}}$ to a single measured USP disintegration time tunes one lumped gel-formation rate for that formulation and compaction state; it does not guarantee quantitative accuracy when extrapolating to different polymer chemistries, drug loadings, or compression regimes.
 
 ---
 
