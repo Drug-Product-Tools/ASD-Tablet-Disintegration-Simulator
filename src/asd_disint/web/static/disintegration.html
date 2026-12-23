@@ -23,7 +23,7 @@
     </a>
 
     <nav class="topnav" aria-label="Primary">
-      <a href="/view">Pores (CT)</a>
+      <a href="/view" id="nav-pores-link">Pores (CT)</a>
       <a href="/disintegration" class="active" aria-current="page">Disintegration</a>
       <a href="/#compare">Compare (CT)</a>
       <a href="/#queue">Queue</a>
@@ -586,6 +586,7 @@
         </div>
       </div>
       <textarea id="psd-text" rows="4" placeholder="Paste two columns: diameter_um, volume_pct&#10;10, 4.5&#10;25, 18.0&#10;55, 36.5&#10;110, 29.0&#10;210, 12.0"></textarea>
+      <div class="psd-dlg-err" id="psd-dlg-err" role="alert" hidden></div>
     </div>
   </div>
   <div class="df">

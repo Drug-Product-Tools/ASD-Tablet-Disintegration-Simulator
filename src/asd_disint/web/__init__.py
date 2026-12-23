@@ -55,19 +55,51 @@ def _resolve_run_context(handler, data: dict[str, Any]) -> tuple[dict[str, Any],
     if rid:
         info = handler.ws.run_info(str(rid), full=False)
         res_dir = handler.ws.results_dir(str(rid))
-        if info and info.get("state") == "done" and res_dir is not None:
-            summary = _read_run_summary(res_dir)
-            if not data.get("structure") and summary:
-                data = dict(data, structure=extract_structure_from_tabpore_run(info, summary))
-            vdir = res_dir / "viewer"
-            if (vdir / "meta.json").is_file():
-                viewer_dir = vdir
-            run_dir = handler.ws.runs / str(rid)
-            for cand in (run_dir / "_work" / "labels.npy", res_dir / "labels.npy", run_dir / "labels.npy"):
-                if cand.is_file():
-                    labels_path = cand
-                    break
+        if not info or info.get("state") != "done" or res_dir is None:
+            from tabpore.app.server import HTTPError
+
+            raise HTTPError(404, f"Completed micro-CT run '{rid}' not found")
+        summary = _read_run_summary(res_dir)
+        if not data.get("structure") and summary:
+            data = dict(data, structure=extract_structure_from_tabpore_run(info, summary))
+        vdir = res_dir / "viewer"
+        if (vdir / "meta.json").is_file():
+            viewer_dir = vdir
+        run_dir = handler.ws.runs / str(rid)
+        for cand in (run_dir / "_work" / "labels.npy", res_dir / "labels.npy", run_dir / "labels.npy"):
+            if cand.is_file():
+                labels_path = cand
+                break
     return data, labels_path, viewer_dir
+
+
+def _validate_formulation_payload(data: dict[str, Any]) -> None:
+    """Reject explicitly invalid formulation payloads (empty, zero weight, or inverted D10/D50/D90)."""
+    if "formulation" not in data or data["formulation"] is None:
+        return
+    from tabpore.app.server import HTTPError
+
+    rows = data["formulation"]
+    if not isinstance(rows, list) or len(rows) == 0:
+        raise HTTPError(400, "Formulation must contain at least one component")
+    tot_w = 0.0
+    for idx, r in enumerate(rows):
+        if not isinstance(r, dict):
+            raise HTTPError(400, f"Formulation row {idx + 1} must be an object")
+        w = float(r.get("weight_pct") or 0.0)
+        if w < 0:
+            raise HTTPError(400, f"Component '{r.get('name') or idx + 1}' has negative weight_pct")
+        tot_w += w
+        if not (isinstance(r.get("psd_bins"), list) and len(r["psd_bins"]) >= 2):
+            d10 = r.get("d10_um")
+            d50 = r.get("d50_um")
+            d90 = r.get("d90_um")
+            if d10 is not None and d50 is not None and float(d10) > float(d50) + 1e-9:
+                raise HTTPError(400, f"Invalid PSD for '{r.get('name') or idx + 1}': D10 ({d10}) must be ≤ D50 ({d50})")
+            if d50 is not None and d90 is not None and float(d50) > float(d90) + 1e-9:
+                raise HTTPError(400, f"Invalid PSD for '{r.get('name') or idx + 1}': D50 ({d50}) must be ≤ D90 ({d90})")
+    if tot_w <= 0.0:
+        raise HTTPError(400, "Total formulation weight_pct must be greater than 0%")
 
 
 def page_disintegration(handler, q):
@@ -120,6 +152,7 @@ def api_schema(handler, q):
 def api_ct_preview(handler, q):
     """Return the full voxelized 3D micro-CT tablet and PSD phase mapping for Tab 1 preview."""
     data = handler._body_json()
+    _validate_formulation_payload(data)
     data, labels_path, viewer_dir = _resolve_run_context(handler, data)
     result = preview_ct_tablet(data, labels_path=labels_path, viewer_dir=viewer_dir)
     handler._json(result)
@@ -130,6 +163,7 @@ def api_simulate(handler, q):
     import uuid
 
     data = handler._body_json()
+    _validate_formulation_payload(data)
     data, labels_path, viewer_dir = _resolve_run_context(handler, data)
     result = simulate_disintegration(data, labels_path=labels_path, viewer_dir=viewer_dir)
     sim_id = uuid.uuid4().hex[:12]
@@ -141,6 +175,7 @@ def api_simulate(handler, q):
 def api_calibrate(handler, q):
     """Fit open gel growth rate k_gel to match an experimental USP disintegration time (minutes)."""
     data = handler._body_json()
+    _validate_formulation_payload(data)
     target_min = data.get("target_time_min")
     if target_min is None:
         from tabpore.app.server import HTTPError

@@ -107,9 +107,40 @@
   function fmtVal(spec, v) {
     const n = Number(v);
     if (!Number.isFinite(n)) return '—';
-    const dec = spec.step < 0.05 ? 2 : spec.step < 1 ? 1 : 0;
+    const st = Number(spec.step) || 1;
+    const dec = st < 0.01 ? 3 : (st < 0.1 || Math.abs(st * 10 - Math.round(st * 10)) > 1e-6) ? 2 : st < 1 ? 1 : 0;
     const u = spec.unit ? ` ${spec.unit}` : '';
     return n.toFixed(dec) + u;
+  }
+
+  const SESSION_KEY = 'tabpore.asd.session.v1';
+  function saveSessionState() {
+    try {
+      const compactPins = (state.pinned || []).map((p) => {
+        const res = p.result ? { ...p.result } : null;
+        if (res && res.ca_3d) delete res.ca_3d; // keep pinned comparison lightweight (< 50 KB)
+        return { id: p.id, label: p.label, payload: p.payload, result: res };
+      });
+      sessionStorage.setItem(SESSION_KEY, JSON.stringify({
+        sourceKey: state.sourceKey,
+        simVoxelUm: state.simVoxelUm,
+        simDomain: state.simDomain,
+        gridPreset: state.gridPreset,
+        seed: state.seed,
+        formulation: state.formulation,
+        medium: state.medium,
+        endpoint: state.endpoint,
+        params: state.params,
+        pinned: compactPins,
+      }));
+    } catch (e) { /* ignore quota / private-mode errors */ }
+  }
+
+  function loadSessionState() {
+    try {
+      const raw = sessionStorage.getItem(SESSION_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch (e) { return null; }
   }
 
   function fmtTime(sec) {
@@ -259,10 +290,14 @@
       btns.forEach((b) => { b.textContent = dark ? '☀ Light' : '☾ Dark'; });
     };
     btns.forEach((b) => b.addEventListener('click', () => {
+      document.documentElement.classList.add('theme-switching');
       const dark = document.documentElement.classList.toggle('dark');
       try { localStorage.setItem('tabpore.theme', dark ? 'dark' : 'light'); } catch (e) {}
       sync();
       if (state.result) renderKinetics();
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        document.documentElement.classList.remove('theme-switching');
+      }));
     }));
     sync();
   }
@@ -335,6 +370,11 @@
   function syncHeaderControls() {
     const sw = $('scan-switch');
     if (sw) sw.value = state.sourceKey;
+    const poresLink = $('nav-pores-link');
+    if (poresLink) {
+      const fallbackRid = state.runId || state.schema?.ct_runs?.[0]?.id || null;
+      poresLink.href = fallbackRid ? `/view?run=${encodeURIComponent(fallbackRid)}` : '/#queue';
+    }
     $('wb-title').textContent = state.structure?.source_label || 'ASD Tablet Disintegration Simulator';
     const s = state.structure || {};
     const domLbl = state.simDomain === 'micro_rve' ? 'True-Scale RVE' : 'Full Tablet';
@@ -353,6 +393,7 @@
     document.querySelectorAll('#grid-preset-group .seg-btn').forEach((b) => {
       b.classList.toggle('active', b.dataset.gp === state.gridPreset);
     });
+    saveSessionState();
   }
 
   // ── TAB 1: Formulation, Volume PSD & Full CT Tablet Preview ─────────────
@@ -512,8 +553,29 @@
         const tr = inp.closest('tr');
         const idx = Number(tr.dataset.idx);
         const f = inp.dataset.f;
-        state.formulation[idx][f] = inp.type === 'number' ? Number(inp.value) : inp.value;
+        const row = state.formulation[idx];
+        let val = inp.type === 'number' ? Number(inp.value) : inp.value;
+        if (f === 'weight_pct') val = Math.max(0, Math.min(100, Number.isFinite(val) ? val : 0));
+        if (f === 'true_density_g_cm3') val = Math.max(0.5, Math.min(3.5, Number.isFinite(val) ? val : 1.2));
+        row[f] = val;
+        if (f === 'd10_um' || f === 'd50_um' || f === 'd90_um') {
+          let d10 = Math.max(0.1, Number(row.d10_um) || 10);
+          let d50 = Math.max(0.2, Number(row.d50_um) || 40);
+          let d90 = Math.max(0.5, Number(row.d90_um) || 100);
+          let fixed = false;
+          if (f === 'd10_um' && d10 > d50) { d10 = Math.max(0.1, +(d50 * 0.95).toFixed(1)); fixed = true; }
+          if (f === 'd50_um') {
+            if (d50 < d10) { d10 = Math.max(0.1, +(d50 * 0.95).toFixed(1)); fixed = true; }
+            if (d50 > d90) { d90 = +(d50 * 1.05).toFixed(1); fixed = true; }
+          }
+          if (f === 'd90_um' && d90 < d50) { d90 = +(d50 * 1.05).toFixed(1); fixed = true; }
+          row.d10_um = d10;
+          row.d50_um = d50;
+          row.d90_um = d90;
+          if (fixed) toast('Adjusted PSD quantiles to maintain D10 ≤ D50 ≤ D90');
+        }
         state.stale = true;
+        saveSessionState();
         renderFormulationTable();
         if (state.pvTab === 'blend2d') renderBlend2D();
         scheduleCtPreview();
@@ -541,6 +603,7 @@
           state.selectedCompKey = state.formulation[0]?.id || '_tablet_medium';
         }
         state.stale = true;
+        saveSessionState();
         renderFormulationTable();
         if (state.pvTab === 'blend2d') renderBlend2D();
         scheduleCtPreview();
@@ -552,7 +615,19 @@
     const rawSum = state.formulation.reduce((a, r) => a + (Number(r.weight_pct) || 0), 0);
     const totResPct = conv.reduce((a, c) => a + c.phi_resolved * 100, 0);
     const totSubPct = Math.max(0, 100 - totResPct);
-    $('form-wt-sum').textContent = `Total: ${rawSum.toFixed(1)}% w/w · Solid PSD split: ${totResPct.toFixed(0)}% resolved / ${totSubPct.toFixed(0)}% sub-voxel`;
+    const sumOff = Math.abs(rawSum - 100) > 0.5;
+    const sumWarnTxt = rawSum <= 0
+      ? ' · ⚠ Total must be > 0%'
+      : sumOff
+        ? ' · ⚠ != 100% (auto-normalized)'
+        : '';
+    const wtEl = $('form-wt-sum');
+    wtEl.textContent = `Total: ${rawSum.toFixed(1)}% w/w${sumWarnTxt} · Solid PSD split: ${totResPct.toFixed(0)}% resolved / ${totSubPct.toFixed(0)}% sub-voxel`;
+    wtEl.style.color = rawSum <= 0 ? 'var(--bad)' : sumOff ? 'var(--warn-ink)' : '';
+    ['btn-run-sim', 'btn-top-run'].forEach((id) => {
+      const b = $(id);
+      if (b && !state.running) b.disabled = rawSum <= 0;
+    });
 
     const phiAsd = conv.filter((c) => c.role === 'asd_polymer').reduce((a, c) => a + c.volume_fraction, 0);
     const pc = state.schema.percolation_refs.site_sc_6.value;
@@ -575,6 +650,9 @@
       `Each component's volume PSD is voxelized into discrete 3D spheres pooled and randomly interleaved across all components inside the CT solid mask.`;
 
     const warns = conv.map((c) => c.asymWarn).filter(Boolean);
+    if (sumOff && rawSum > 0) {
+      warns.unshift(`Weight percentages sum to ${rawSum.toFixed(1)}% (not 100%) — fractions are auto-normalized to 100% for simulation.`);
+    }
     $('setup1-psd-warns').innerHTML = warns.length ? warns.map((w) => `⚠ ${esc(w)}`).join('<br>') : '';
 
     // Update blend summary text on Tab 1 right card
@@ -599,6 +677,8 @@
     const row = state.formulation[idx];
     if (!row) return;
     $('psd-dlg-title').textContent = `Volume PSD · ${row.name}`;
+    const errEl = $('psd-dlg-err');
+    if (errEl) { errEl.hidden = true; errEl.textContent = ''; }
     const existing = Array.isArray(row.psd_bins) && row.psd_bins.length >= 2
       ? row.psd_bins.map((b) => `${b.d_um}, ${b.vol_pct ?? (b.vol_frac * 100).toFixed(2)}`).join('\n')
       : '';
@@ -616,7 +696,7 @@
       `D10 = ${psd.d10} µm · D50 = ${psd.d50} µm · D90 = ${psd.d90} µm · Cutoff 1.4·Δx = ${fmtUm(psd.cutoff)} µm ` +
       `→ ${(psd.fRes * 100).toFixed(1)}% spheres / ${(psd.fSub * 100).toFixed(1)}% sub-voxel`;
 
-    const W = 600, H = 185, pad = { l: 38, r: 16, t: 14, b: 28 };
+    const W = 600, H = 185, pad = { l: 38, r: 16, t: 24, b: 28 };
     const pw = W - pad.l - pad.r, ph = H - pad.t - pad.b;
     const dMin = Math.max(0.2, Math.min(psd.d10 * 0.25, psd.cutoff * 0.4, 1.5));
     const dMax = Math.max(psd.d90 * 2.4, psd.cutoff * 2.5, 400);
@@ -626,6 +706,7 @@
     const isDark = document.documentElement.classList.contains('dark');
     const gridCol = isDark ? '#1E293B' : '#E2E8F0';
     const txtCol = isDark ? '#94A3B8' : '#64748B';
+    const pillBg = isDark ? '#0F172A' : '#FFFFFF';
 
     // Build log-spaced density bars
     let bars = [];
@@ -653,7 +734,7 @@
     const bw = Math.max(4, Math.min(18, pw / Math.max(bars.length, 10) - 1.5));
     for (const b of bars) {
       const x = xOf(b.d) - bw * 0.5;
-      const h = Math.max(1, b.yNorm * (ph - 8));
+      const h = Math.max(1, b.yNorm * (ph - 6));
       const col = b.d >= psd.cutoff ? '#0284C7' : '#9333EA';
       html += `<rect x="${x.toFixed(1)}" y="${(pad.t + ph - h).toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" fill="${col}" opacity="0.82" rx="1.5"/>`;
     }
@@ -666,10 +747,14 @@
       html += `<text x="${tx.toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="10" fill="${txtCol}" font-family="ui-monospace,monospace">${tk}µm</text>`;
     }
 
-    // Cutoff line at 1.4 * dx
+    // Cutoff line at 1.4 * dx with top-band pill badge so it never overlaps histogram peaks
     const cx = xOf(psd.cutoff);
-    html += `<line x1="${cx.toFixed(1)}" y1="${pad.t}" x2="${cx.toFixed(1)}" y2="${pad.t + ph}" stroke="#EF4444" stroke-width="1.8" stroke-dasharray="4,3"/>`;
-    html += `<text x="${Math.min(W - 95, cx + 5).toFixed(1)}" y="${pad.t + 11}" font-size="10" font-weight="600" fill="#EF4444" font-family="ui-monospace,monospace">1.4·Δx = ${fmtUm(psd.cutoff)} µm</text>`;
+    const cutLabel = `1.4·Δx = ${fmtUm(psd.cutoff)} µm`;
+    const lblW = cutLabel.length * 6.3 + 10;
+    const lblX = Math.max(pad.l, Math.min(W - pad.r - lblW, cx - lblW * 0.5));
+    html += `<line x1="${cx.toFixed(1)}" y1="${pad.t - 4}" x2="${cx.toFixed(1)}" y2="${pad.t + ph}" stroke="#EF4444" stroke-width="1.8" stroke-dasharray="4,3"/>`;
+    html += `<rect x="${lblX.toFixed(1)}" y="3" width="${lblW.toFixed(1)}" height="16" rx="4" fill="${pillBg}" stroke="#EF4444" stroke-width="1"/>`;
+    html += `<text x="${(lblX + lblW * 0.5).toFixed(1)}" y="14" text-anchor="middle" font-size="10" font-weight="600" fill="#EF4444" font-family="ui-monospace,monospace">${cutLabel}</text>`;
     svg.innerHTML = html;
   }
 
@@ -1176,10 +1261,14 @@
       };
     });
     const tmKeys = getParamKeysForItem('_tablet_medium');
+    const medShort = (state.medium?.name || 'Medium').split('·')[0].trim();
+    const epShort = state.endpoint?.mode === 'detached_pct'
+      ? `Detached ≥ ${state.endpoint.detached_pct}%`
+      : `USP ≤ ${state.endpoint.max_fragment_mm} mm`;
     listItems.push({
       key: '_tablet_medium',
       name: 'Tablet Matrix, Medium & Endpoint',
-      sub: `${state.medium?.name || 'Medium'} · USP ≤ ${state.endpoint.max_fragment_mm} mm`,
+      sub: `${medShort} · pH ${state.medium?.ph ?? '—'} · ${epShort}`,
       color: ROLE_META._tablet_medium.color,
       nParams: tmKeys.length,
       oob: tmKeys.some((k) => state.paramMap[k] && isParamOOB(state.paramMap[k], state.params[k])),
@@ -1391,7 +1480,11 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(buildPayload()),
       });
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      if (!resp.ok) {
+        let msg = `HTTP ${resp.status}`;
+        try { const ed = await resp.json(); if (ed?.error) msg = ed.error; } catch (_) {}
+        throw new Error(msg);
+      }
       const res = await resp.json();
       state.result = res;
       state.stale = false;
@@ -1406,13 +1499,14 @@
         setActiveTab('results');
         toast(`3D CA simulation completed in ${dt} s`);
       }
+      setTimeout(() => { if (progWrap && !state.running) progWrap.hidden = true; }, 450);
     } catch (err) {
+      if (progWrap) progWrap.hidden = true;
       toast(`Simulation failed: ${err.message}`);
     } finally {
       clearTimeout(timer);
       state.running = false;
       [btnRun, btnTop, btnRerun].forEach((b) => { if (b) b.disabled = false; });
-      setTimeout(() => { if (progWrap) progWrap.hidden = true; }, 450);
     }
   }
 
@@ -1421,7 +1515,14 @@
     const r = state.result;
     if (!r) return;
 
-    $('res-engine-badge').textContent = r.ct_origin === 'tabpore_real_ct' ? 'Real Micro-CT · 3D CA' : 'Benchmark CT · 3D CA';
+    const badgeTxt = r.ct_origin === 'tabpore_real_ct_rve'
+      ? 'Real Micro-CT RVE · 3D CA'
+      : r.ct_origin === 'tabpore_real_ct'
+        ? 'Real Micro-CT · 3D CA'
+        : r.ct_origin === 'benchmark_ct_rve_micro'
+          ? 'Benchmark CT RVE · 3D CA'
+          : 'Benchmark CT · 3D CA';
+    $('res-engine-badge').textContent = badgeTxt;
     $('res-engine-notice').textContent = r.engine_notice;
     $('res-stale-pill').hidden = !state.stale;
 
@@ -1614,15 +1715,26 @@
       state.tFrac = Math.max(0, Math.min(1, (relX - 42) / (680 - 42 - 16)));
       updateMain3DFrame();
     };
-    svg.addEventListener('pointerdown', (e) => { dragging = true; state.playing = false; $('btn-play').textContent = 'Play'; scrubFromEvent(e); });
-    window.addEventListener('pointermove', (e) => { if (dragging) scrubFromEvent(e); });
+    svg.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      dragging = true;
+      state.playing = false;
+      $('btn-play').textContent = 'Play';
+      scrubFromEvent(e);
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      e.preventDefault();
+      scrubFromEvent(e);
+    });
     window.addEventListener('pointerup', () => { dragging = false; });
   }
 
   // ── TAB 4: Compare & Calibrate ──────────────────────────────────────────
   function pinCurrent(labelOverride) {
     if (!state.result) { toast('Run a simulation before pinning.'); return; }
-    const label = labelOverride || `${state.structure?.source_label || 'Run'} · Δx=${state.simVoxelUm}µm (#${state.pinned.length + 1})`;
+    const domTag = state.simDomain === 'micro_rve' ? 'RVE' : 'Full';
+    const label = labelOverride || `${state.structure?.source_label || 'Run'} · Δx=${state.simVoxelUm}µm ${domTag} (#${state.pinned.length + 1})`;
     state.pinned.push({
       id: 'pin_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
       label,
@@ -1630,6 +1742,7 @@
       result: JSON.parse(JSON.stringify(state.result)),
     });
     $('tab-pin-count').textContent = String(state.pinned.length);
+    saveSessionState();
     renderCompareTable();
     renderResults();
     toast(`Pinned "${label}"`);
@@ -1640,11 +1753,13 @@
     if (btn) { btn.disabled = true; btn.textContent = 'Running 3D benchmark…'; }
     try {
       const specs = [
-        { label: 'Scan A (25% laser · baseline)', payload: { exemplar_id: 'exemplar_scan_a', structure: { sim_voxel_um: 25 } } },
-        { label: 'Scan B (40%/55% laser · dense)', payload: { exemplar_id: 'exemplar_scan_b', structure: { sim_voxel_um: 25 } } },
-        { label: 'Scan A + 4% CCS + 4% KCl (rescued)', payload: { exemplar_id: 'exemplar_scan_a', structure: { sim_voxel_um: 25 }, params: { whatif_ccs_pct: 4.0, whatif_salt_pct: 4.0 } } },
+        { id: 'bm_scan_a', label: 'Scan A (25% laser · baseline)', payload: { exemplar_id: 'exemplar_scan_a', structure: { sim_voxel_um: 25 } } },
+        { id: 'bm_scan_b', label: 'Scan B (40%/55% laser · dense)', payload: { exemplar_id: 'exemplar_scan_b', structure: { sim_voxel_um: 25 } } },
+        { id: 'bm_rescued', label: 'Scan A + 4% CCS + 4% KCl (rescued)', payload: { exemplar_id: 'exemplar_scan_a', structure: { sim_voxel_um: 25 }, params: { whatif_ccs_pct: 4.0, whatif_salt_pct: 4.0 } } },
       ];
-      state.pinned = [];
+      // Preserve existing user-pinned runs; only replace prior benchmark rows
+      const keptUserPins = state.pinned.filter((p) => !String(p.id || '').startsWith('bm_'));
+      const bmRows = [];
       for (const s of specs) {
         const resp = await fetch('/api/asd/simulate', {
           method: 'POST',
@@ -1654,12 +1769,16 @@
         });
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         const res = await resp.json();
-        state.pinned.push({ id: 'bm_' + state.pinned.length, label: s.label, payload: s.payload, result: res });
+        bmRows.push({ id: s.id, label: s.label, payload: s.payload, result: res });
       }
+      state.pinned = [...keptUserPins, ...bmRows];
       $('tab-pin-count').textContent = String(state.pinned.length);
+      saveSessionState();
       renderCompareTable();
       renderResults();
-      toast('Scan A vs Scan B + Rescued benchmark pinned');
+      toast(keptUserPins.length
+        ? `Added 3 benchmark runs alongside your ${keptUserPins.length} pinned run(s)`
+        : 'Scan A vs Scan B + Rescued benchmark pinned');
     } catch (e) {
       toast(`Benchmark failed: ${e.message}`);
     } finally {
@@ -1678,10 +1797,11 @@
     tbody.innerHTML = state.pinned.map((p, idx) => {
       const r = p.result;
       const top = r.bottlenecks[0];
+      const domTxt = r.sim_domain === 'micro_rve' ? 'RVE 1:1' : 'Parcels';
       return `
         <tr class="${idx === 0 ? 'is-base' : ''}">
           <td><strong>${esc(p.label)}</strong>${idx === 0 ? ' <span class="mode-badge">Baseline</span>' : ''}</td>
-          <td class="mono">ε_open ${r.structure.open_porosity_pct}% · Δx=${r.structure.sim_voxel_um}µm</td>
+          <td class="mono">ε_open ${r.structure.open_porosity_pct}% · Δx=${r.structure.sim_voxel_um}µm · ${domTxt}</td>
           <td>${esc(top.title)} <span class="mono">(${top.share_pct}%)</span></td>
           <td><span class="regime-pill ${r.regime.tone}">${esc(r.regime.label)}</span></td>
           <td class="mono">${r.diagnostics.gel_wick_ratio.toFixed(2)}</td>
@@ -1699,6 +1819,7 @@
         const i = Number(b.dataset.base);
         const [item] = state.pinned.splice(i, 1);
         state.pinned.unshift(item);
+        saveSessionState();
         renderCompareTable();
         renderResults();
       });
@@ -1706,6 +1827,7 @@
     tbody.querySelectorAll('[data-rmpin]').forEach((b) => {
       b.addEventListener('click', () => {
         state.pinned.splice(Number(b.dataset.rmpin), 1);
+        saveSessionState();
         renderCompareTable();
         renderResults();
       });
@@ -1725,12 +1847,19 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...buildPayload(), target_time_min: targetMin }),
       });
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      if (!resp.ok) {
+        let msg = `HTTP ${resp.status}`;
+        try { const ed = await resp.json(); if (ed?.error) msg = ed.error; } catch (_) {}
+        throw new Error(msg);
+      }
       const cal = await resp.json();
       state.lastCalibration = cal;
       const box = $('cal-result');
       box.hidden = false;
-      box.textContent = `Fitted k_gel = ${cal.fitted_k_gel_um_s05} µm/s⁰·⁵ → Predicted ${cal.predicted_time_min} min vs Target ${cal.target_time_min} min (residual ${cal.residual_min >= 0 ? '+' : ''}${cal.residual_min} min)`;
+      const summary = `Fitted k_gel = ${cal.fitted_k_gel_um_s05} µm/s⁰·⁵ → Predicted ${cal.predicted_time_min} min vs Target ${cal.target_time_min} min (residual ${cal.residual_min >= 0 ? '+' : ''}${cal.residual_min} min)`;
+      box.innerHTML = cal.saturated && cal.note
+        ? `<div>${esc(summary)}</div><div class="cal-warn">⚠ ${esc(cal.note)}</div>`
+        : esc(summary);
       $('btn-apply-cal').hidden = false;
     } catch (e) {
       toast(`Calibration failed: ${e.message}`);
@@ -1837,6 +1966,9 @@
     });
 
     $('cfg-voxel-um')?.addEventListener('change', (e) => applyVoxelSize(e.target.value));
+    $('cfg-voxel-um')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); applyVoxelSize(e.target.value); e.target.blur(); }
+    });
 
     document.querySelectorAll('#sim-domain-group .seg-btn').forEach((b) => {
       b.addEventListener('click', () => {
@@ -1860,10 +1992,15 @@
       });
     });
 
-    $('cfg-seed').addEventListener('change', (e) => {
-      state.seed = Math.max(1, Number(e.target.value) || 42);
+    const applySeed = (val) => {
+      state.seed = Math.max(1, Number(val) || 42);
       state.stale = true;
+      saveSessionState();
       scheduleCtPreview();
+    };
+    $('cfg-seed').addEventListener('change', (e) => applySeed(e.target.value));
+    $('cfg-seed').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); applySeed(e.target.value); e.target.blur(); }
     });
 
     // Tab 1 right preview controls (3D Full Tablet vs 2D Voxel Probe)
@@ -1893,17 +2030,25 @@
     });
 
     // PSD Modal Dialog controls
-    const closePsd = () => $('psd-dlg').close();
+    const setPsdErr = (msg) => {
+      const errEl = $('psd-dlg-err');
+      if (!errEl) return;
+      if (msg) { errEl.textContent = msg; errEl.hidden = false; }
+      else { errEl.textContent = ''; errEl.hidden = true; }
+    };
+    const closePsd = () => { setPsdErr(''); $('psd-dlg').close(); };
     $('psd-dlg-close').addEventListener('click', closePsd);
     $('psd-dlg-cancel').addEventListener('click', closePsd);
+    $('psd-text').addEventListener('input', () => setPsdErr(''));
     $('psd-file-inp').addEventListener('change', (e) => {
       const f = e.target.files?.[0];
       if (!f) return;
       const reader = new FileReader();
-      reader.onload = () => { $('psd-text').value = String(reader.result || ''); };
+      reader.onload = () => { $('psd-text').value = String(reader.result || ''); setPsdErr(''); };
       reader.readAsText(f);
     });
     $('btn-psd-sample').addEventListener('click', () => {
+      setPsdErr('');
       $('psd-text').value = [
         '# Bimodal spray-dried ASD laser-diffraction volume PSD (um, vol%)',
         '8, 3.0',
@@ -1920,7 +2065,9 @@
       if (!row) return;
       delete row.psd_bins;
       $('psd-text').value = '';
+      setPsdErr('');
       state.stale = true;
+      saveSessionState();
       renderPsdChart(row);
       renderFormulationTable();
       scheduleCtPreview();
@@ -1931,6 +2078,7 @@
       if (!row) return;
       const txt = $('psd-text').value.trim();
       if (!txt) { closePsd(); return; }
+      setPsdErr('');
       try {
         const resp = await fetch('/api/asd/parse_psd', {
           method: 'POST',
@@ -1938,13 +2086,18 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ text: txt }),
         });
-        if (!resp.ok) throw new Error('Need at least 2 valid (diameter_um, vol_pct) rows');
+        if (!resp.ok) {
+          let msg = `HTTP ${resp.status}`;
+          try { const ed = await resp.json(); if (ed?.error) msg = ed.error; } catch (_) {}
+          throw new Error(msg);
+        }
         const emp = await resp.json();
         row.psd_bins = emp.bins;
         row.d10_um = emp.d10_um;
         row.d50_um = emp.d50_um;
         row.d90_um = emp.d90_um;
         state.stale = true;
+        saveSessionState();
         renderPsdChart(row);
         renderFormulationTable();
         if (state.pvTab === 'blend2d') renderBlend2D();
@@ -1952,7 +2105,7 @@
         toast(`Applied empirical PSD (${emp.bins.length} bins · D50=${emp.d50_um} µm)`);
         closePsd();
       } catch (err) {
-        toast(err.message);
+        setPsdErr(`Could not apply empirical PSD: ${err.message}`);
       }
     });
 
@@ -1974,6 +2127,7 @@
         d90_um: p.d90_um,
       });
       state.stale = true;
+      saveSessionState();
       renderFormulationTable();
       if (state.pvTab === 'blend2d') renderBlend2D();
       scheduleCtPreview();
@@ -1991,29 +2145,50 @@
     $('btn-top-run').addEventListener('click', () => runSimulation(true));
     $('btn-rerun-top5').addEventListener('click', () => runSimulation(false));
 
-    // Reset buttons
+    // Reset buttons (preserve real CT scan's dry_tensile_mpa when a workspace CT run is active)
+    const getBaseParamDefault = (k, ex) => {
+      if (k === 'dry_tensile_mpa' && state.runId) {
+        return state.structure?.dry_tensile_mpa || 1.2;
+      }
+      if (!state.runId && ex.parameter_overrides && k in ex.parameter_overrides) {
+        return ex.parameter_overrides[k];
+      }
+      return state.paramMap[k]?.default;
+    };
     $('btn-reset-all-params').addEventListener('click', () => {
       const ex = state.schema.exemplars.find((e) => e.id === state.exemplarId) || state.schema.exemplars[0];
-      for (const p of state.schema.parameters) state.params[p.key] = p.default;
-      Object.assign(state.params, ex.parameter_overrides || {});
+      for (const p of state.schema.parameters) {
+        state.params[p.key] = getBaseParamDefault(p.key, ex);
+      }
+      state.medium = { ...ex.medium };
+      state.endpoint = { ...ex.endpoint };
       state.stale = true;
+      saveSessionState();
+      renderCtMetricsStrip();
       renderSetup2();
-      toast('Reset all parameters to literature defaults');
+      updateRunSummaryText();
+      toast('Reset all parameters, medium & endpoint to defaults');
     });
     $('btn-reset-comp').addEventListener('click', () => {
       const ex = state.schema.exemplars.find((e) => e.id === state.exemplarId) || state.schema.exemplars[0];
       const keys = getParamKeysForItem(state.selectedCompKey);
       for (const k of keys) {
-        const spec = state.paramMap[k];
-        if (!spec) continue;
-        state.params[k] = (ex.parameter_overrides && k in ex.parameter_overrides) ? ex.parameter_overrides[k] : spec.default;
+        if (!state.paramMap[k]) continue;
+        state.params[k] = getBaseParamDefault(k, ex);
+      }
+      if (state.selectedCompKey === '_tablet_medium') {
+        state.medium = { ...ex.medium };
+        state.endpoint = { ...ex.endpoint };
       }
       state.stale = true;
+      saveSessionState();
+      renderCtMetricsStrip();
       renderSetup2();
+      updateRunSummaryText();
       toast('Reset component parameters');
     });
 
-    // Medium & Endpoint inputs
+    // Medium & Endpoint inputs (keep Tab 2 left-list subtitle and session state synced)
     $('cfg-med-preset').addEventListener('change', (e) => {
       const m = state.schema.medium_presets.find((x) => x.id === e.target.value);
       if (m) {
@@ -2021,16 +2196,18 @@
         $('cfg-temp').value = m.temp_c;
         $('cfg-ph').value = m.ph;
         state.stale = true;
+        saveSessionState();
+        renderSetup2();
         updateRunSummaryText();
       }
     });
-    $('cfg-temp').addEventListener('change', (e) => { state.medium.temp_c = Number(e.target.value) || 37; state.stale = true; });
-    $('cfg-ph').addEventListener('change', (e) => { state.medium.ph = Number(e.target.value) || 1.45; state.stale = true; updateRunSummaryText(); });
+    $('cfg-temp').addEventListener('change', (e) => { state.medium.temp_c = Number(e.target.value) || 37; state.stale = true; saveSessionState(); renderSetup2(); });
+    $('cfg-ph').addEventListener('change', (e) => { state.medium.ph = Number(e.target.value) || 1.45; state.stale = true; saveSessionState(); renderSetup2(); updateRunSummaryText(); });
     document.querySelectorAll('input[name="ep-mode"]').forEach((r) => {
-      r.addEventListener('change', () => { state.endpoint.mode = r.value; state.stale = true; });
+      r.addEventListener('change', () => { state.endpoint.mode = r.value; state.stale = true; saveSessionState(); renderSetup2(); updateRunSummaryText(); });
     });
-    $('cfg-frag-mm').addEventListener('change', (e) => { state.endpoint.max_fragment_mm = Number(e.target.value) || 2.0; state.stale = true; });
-    $('cfg-det-pct').addEventListener('change', (e) => { state.endpoint.detached_pct = Number(e.target.value) || 90; state.stale = true; });
+    $('cfg-frag-mm').addEventListener('change', (e) => { state.endpoint.max_fragment_mm = Number(e.target.value) || 2.0; state.stale = true; saveSessionState(); renderSetup2(); });
+    $('cfg-det-pct').addEventListener('change', (e) => { state.endpoint.detached_pct = Number(e.target.value) || 90; state.stale = true; saveSessionState(); renderSetup2(); });
 
     // Tab 3 3D Stage controls
     document.querySelectorAll('#stage-mode-group .seg-btn').forEach((b) => {
@@ -2067,13 +2244,14 @@
     // Pin, Compare, Export, Calibrate
     $('btn-pin').addEventListener('click', () => pinCurrent());
     $('btn-pin-here').addEventListener('click', () => pinCurrent());
-    $('btn-clear-pins').addEventListener('click', () => { state.pinned = []; renderCompareTable(); renderResults(); });
+    $('btn-clear-pins').addEventListener('click', () => { state.pinned = []; saveSessionState(); renderCompareTable(); renderResults(); });
     $('btn-cmp-benchmark').addEventListener('click', runCompareBenchmark);
     $('btn-run-calibrate').addEventListener('click', runCalibration);
     $('btn-apply-cal').addEventListener('click', () => {
       if (!state.lastCalibration) return;
       state.params.k_gel_um_s05 = state.lastCalibration.fitted_k_gel_um_s05;
       state.stale = true;
+      saveSessionState();
       toast(`Applied fitted k_gel = ${state.params.k_gel_um_s05} µm/s⁰·⁵`);
       runSimulation(true);
     });
@@ -2095,7 +2273,8 @@
         const blob = await resp.blob();
         const disp = resp.headers.get('Content-Disposition') || '';
         const m = disp.match(/filename="([^"]+)"/);
-        const fname = m ? m[1] : `asd_disintegration_${state.simVoxelUm}um_3d.zip`;
+        const dxSlug = String(state.simVoxelUm).replace('.', 'p');
+        const fname = m ? m[1] : `asd_disintegration_${dxSlug}um_3d.zip`;
         const a = document.createElement('a');
         a.href = URL.createObjectURL(blob);
         a.download = fname;
@@ -2134,40 +2313,60 @@
       btn.textContent = 'Recording…';
       state.playing = false;
       $('btn-play').textContent = 'Play';
-      const chunks = [];
-      const stream = canvas.captureStream(30);
-      const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9') ? 'video/webm;codecs=vp9' : 'video/webm';
-      const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 3500000 });
-      rec.ondataavailable = (ev) => { if (ev.data && ev.data.size > 0) chunks.push(ev.data); };
-      rec.onstop = () => {
-        const blob = new Blob(chunks, { type: mime });
-        const a = document.createElement('a');
-        a.href = URL.createObjectURL(blob);
-        a.download = `asd_3d_disintegration_${state.simVoxelUm}um.webm`;
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      try {
+        const chunks = [];
+        const stream = canvas.captureStream(30);
+        const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
+          ? 'video/webm;codecs=vp9'
+          : (MediaRecorder.isTypeSupported('video/webm') ? 'video/webm' : '');
+        const recOpts = mime ? { mimeType: mime, videoBitsPerSecond: 3500000 } : { videoBitsPerSecond: 3500000 };
+        const rec = new MediaRecorder(stream, recOpts);
+        rec.ondataavailable = (ev) => { if (ev.data && ev.data.size > 0) chunks.push(ev.data); };
+        rec.onstop = () => {
+          const blob = new Blob(chunks, { type: mime || 'video/webm' });
+          const dxSlug = String(state.simVoxelUm).replace('.', 'p');
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(blob);
+          a.download = `asd_3d_disintegration_${dxSlug}um.webm`;
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+          btn.disabled = false;
+          btn.textContent = 'Record 3D Video';
+          toast(`Saved 3D animation (${(blob.size / 1024).toFixed(0)} KB .webm)`);
+        };
+        rec.onerror = () => {
+          btn.disabled = false;
+          btn.textContent = 'Record 3D Video';
+          toast('3D video recording failed — use Export 3D Bundle (.zip) instead.');
+        };
+        rec.start();
+        const totalSteps = 90;
+        for (let i = 0; i <= totalSteps; i++) {
+          state.tFrac = i / totalSteps;
+          updateMain3DFrame();
+          glMain.controls.update();
+          glMain.renderer.render(glMain.scene, glMain.camera);
+          await new Promise((r) => setTimeout(r, 34));
+        }
+        rec.stop();
+      } catch (err) {
         btn.disabled = false;
         btn.textContent = 'Record 3D Video';
-        toast(`Saved 3D animation (${(blob.size / 1024).toFixed(0)} KB .webm)`);
-      };
-      rec.start();
-      const totalSteps = 90;
-      for (let i = 0; i <= totalSteps; i++) {
-        state.tFrac = i / totalSteps;
-        updateMain3DFrame();
-        glMain.controls.update();
-        glMain.renderer.render(glMain.scene, glMain.camera);
-        await new Promise((r) => setTimeout(r, 34));
+        toast(`3D video recording unavailable (${err.message}) — use Export 3D Bundle (.zip).`);
       }
-      rec.stop();
     });
 
     $('btn-export').addEventListener('click', () => {
+      const rawName = String(state.structure?.source_label || state.runId || state.exemplarId || 'asd_disintegration');
+      const slug = rawName.replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 48) || 'asd_disintegration';
+      const dxSlug = String(state.simVoxelUm).replace('.', 'p');
       const blob = new Blob([JSON.stringify({ payload: buildPayload(), result: state.result, pinned: state.pinned }, null, 2)], { type: 'application/json' });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
-      a.download = `asd_disintegration_${state.exemplarId}_${state.simVoxelUm}um.json`;
+      a.download = `${slug}_${dxSlug}um.json`;
       a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      toast(`Exported ${slug}_${dxSlug}um.json`);
     });
   }
 
@@ -2200,18 +2399,49 @@
 
       wireGlobalControls();
 
-      // Prefer URL ?run=..., else first real workspace CT scan if available, else Scan A benchmark
+      // Restore session state on reload (pinned runs + edits) unless URL explicitly targets a different scan
+      const saved = loadSessionState();
+      if (saved && Array.isArray(saved.pinned)) {
+        state.pinned = saved.pinned;
+      }
+
       const qp = new URLSearchParams(location.search);
       const firstReal = (state.schema.ct_runs || [])[0];
+      const hasValidSavedSource = saved?.sourceKey && (
+        saved.sourceKey.startsWith('run:')
+          ? (state.schema.ct_runs || []).some((r) => 'run:' + r.id === saved.sourceKey)
+          : state.schema.exemplars.some((e) => e.id === saved.sourceKey)
+      );
       const initialSrc = qp.get('run')
         ? 'run:' + qp.get('run')
         : qp.get('exemplar')
           ? qp.get('exemplar')
-          : firstReal
-            ? 'run:' + firstReal.id
-            : 'exemplar_scan_a';
+          : hasValidSavedSource
+            ? saved.sourceKey
+            : firstReal
+              ? 'run:' + firstReal.id
+              : 'exemplar_scan_a';
 
-      loadSource(initialSrc, true);
+      loadSource(initialSrc, false);
+
+      // Re-apply user's saved Δx, domain, grid, formulation, medium, endpoint & params if same source
+      if (saved && saved.sourceKey === initialSrc) {
+        if (Number.isFinite(Number(saved.simVoxelUm))) state.simVoxelUm = Math.max(0.5, Math.min(100, Number(saved.simVoxelUm)));
+        if (saved.simDomain === 'micro_rve' || saved.simDomain === 'full_tablet') state.simDomain = saved.simDomain;
+        if (['standard', 'fine', 'ultrafine'].includes(saved.gridPreset)) state.gridPreset = saved.gridPreset;
+        if (Number.isFinite(Number(saved.seed))) state.seed = Math.max(1, Number(saved.seed));
+        if (Array.isArray(saved.formulation) && saved.formulation.length > 0) state.formulation = saved.formulation;
+        if (saved.medium && typeof saved.medium === 'object') state.medium = { ...state.medium, ...saved.medium };
+        if (saved.endpoint && typeof saved.endpoint === 'object') state.endpoint = { ...state.endpoint, ...saved.endpoint };
+        if (saved.params && typeof saved.params === 'object') state.params = { ...state.params, ...saved.params };
+        state.selectedCompKey = state.formulation[0]?.id || '_tablet_medium';
+        syncHeaderControls();
+        renderSetup1();
+        renderSetup2();
+        scheduleCtPreview();
+      }
+      renderCompareTable();
+      runSimulation(false);
       setActiveTab('setup1');
     } catch (e) {
       $('wb-meta').textContent = `Failed to initialize simulator: ${e.message}`;

@@ -573,8 +573,16 @@ def assign_homogeneous_phases(
     total_phi_res = sum(c["phi_resolved"] for c in enriched)
     total_phi_sub = max(0.0, 1.0 - total_phi_res)
 
+    # In true-scale micro_rve, every voxel literally equals vx_um (1:1 physical spheres).
+    # In coarse-grained full_tablet mode (where macro grid_vox_um >> vx_um), using vx_um directly
+    # as the radius divisor at Δx = 0.5–5 µm inflates every sphere to r_max_vox and collapses parcel
+    # count; use a bounded parcel display scale so finer Δx / grids refine rather than coarsen parcels.
+    grid_vox_um_pre = float(eff_vox_um) if (eff_vox_um is not None and eff_vox_um > 0) else vx_um
+    is_coarse_parcel_pre = (sim_domain != "micro_rve") and (grid_vox_um_pre > vx_um * 1.35)
+    parcel_scale_um = max(vx_um, min(grid_vox_um_pre * 0.16, 25.0)) if is_coarse_parcel_pre else vx_um
+
     # Sphere radius cap: in true-scale micro_rve, preserve physical r = d/(2*dx) up to 0.75*min_dim
-    # with boundary-padded centers; in macro full_tablet, cap cleanly so individual spheres stay legible.
+    # with boundary-padded centers; in macro full_tablet, cap cleanly so individual parcels stay legible.
     if sim_domain == "micro_rve":
         r_max_vox = max(4.0, min_dim * 0.75)
     else:
@@ -627,7 +635,7 @@ def assign_homogeneous_phases(
             max_single_vox = max(12.0, tv * (0.85 if sim_domain == "micro_rve" else 0.55))
             for b in bins_desc:
                 d_mid = max(vx_um, float(b["d_um"]))
-                r_raw = (d_mid / vx_um) * 0.5
+                r_raw = (d_mid / parcel_scale_um) * 0.5
                 r_vox = min(r_max_vox, max(0.5, r_raw))
                 off_z, _, _ = _sphere_offsets(r_vox)
                 v_sph = float(len(off_z))
@@ -657,7 +665,7 @@ def assign_homogeneous_phases(
                 n_draw = min(n_draw, max(60, int(tv * 1.4)))
                 for _ in range(n_draw):
                     d_j = max(vx_um, d_mid * math.exp(float(rng.uniform(-0.07, 0.07))))
-                    r_j = min(r_max_vox, max(0.5, (d_j / vx_um) * 0.5))
+                    r_j = min(r_max_vox, max(0.5, (d_j / parcel_scale_um) * 0.5))
                     pooled_spheres.append((i, p_code, d_j, r_j))
                     n_comp_spheres += 1
 
@@ -669,7 +677,7 @@ def assign_homogeneous_phases(
                 est_v = 0.0
                 while est_v < tv * 1.1 and n_comp_spheres < max(20, tv):
                     d_pick = float(rng.choice(d_vals, p=p_num))
-                    r_pick = min(r_max_vox, max(0.5, (d_pick / vx_um) * 0.5))
+                    r_pick = min(r_max_vox, max(0.5, (d_pick / parcel_scale_um) * 0.5))
                     v_p = float(len(_sphere_offsets(r_pick)[0]))
                     pooled_spheres.append((i, p_code, d_pick, r_pick))
                     est_v += min(v_p, tv)
@@ -956,7 +964,7 @@ def assign_homogeneous_phases(
         recs = [(d_u, nv) for (ci, d_u, nv) in particle_records if ci == i and nv > 0]
         # Equivalent spherical diameters from actual 3D voxel volumes: d_eq = dx * (6 * N_vox / pi)^(1/3)
         if recs:
-            d_eqs = np.array([vx_um * ((6.0 * nv / math.pi) ** (1.0 / 3.0)) for _, nv in recs], dtype=np.float64)
+            d_eqs = np.array([parcel_scale_um * ((6.0 * nv / math.pi) ** (1.0 / 3.0)) for _, nv in recs], dtype=np.float64)
             vols = np.array([nv for _, nv in recs], dtype=np.float64)
             r_d10, r_d50, r_d90 = _weighted_quantiles(d_eqs, vols, (0.10, 0.50, 0.90))
         else:
@@ -1869,9 +1877,28 @@ def calibrate_k_gel(
             best_k = float(k)
             best_t = float(t_pred)
 
+    target_m = round(target_s / 60.0, 2)
+    pred_m = round(best_t / 60.0, 2)
+    resid_m = round((best_t - target_s) / 60.0, 2)
+    saturated = abs(resid_m) > max(1.5, 0.12 * target_m)
+    note = ""
+    if saturated:
+        if resid_m < 0:
+            note = (
+                "Target time exceeds the gel-sealing plateau for the current dry tensile strength and gel viscosity; "
+                "adjust σ_t,dry or η_gel/η_w to reach longer disintegration times."
+            )
+        else:
+            note = (
+                "Target time is faster than the gel-free wicking/cohesion limit for this micro-CT pore structure; "
+                "gel reduction alone cannot reach this speed."
+            )
+
     return {
         "fitted_k_gel_um_s05": round(best_k, 2),
-        "target_time_min": round(target_s / 60.0, 2),
-        "predicted_time_min": round(best_t / 60.0, 2),
-        "residual_min": round((best_t - target_s) / 60.0, 2),
+        "target_time_min": target_m,
+        "predicted_time_min": pred_m,
+        "residual_min": resid_m,
+        "saturated": saturated,
+        "note": note,
     }

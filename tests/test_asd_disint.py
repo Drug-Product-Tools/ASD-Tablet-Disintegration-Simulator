@@ -407,3 +407,73 @@ def test_submicron_05um_rve_and_grid_presets():
     assert n_std < n_fine < n_ultra
 
 
+def test_qa_regressions_parcel_scaling_validation_and_calibration(tmp_path):
+    """Regression checks for QA-reported issues:
+    1. Full CT Tablet parcel count does not collapse at small Δx (0.5 µm vs 25 µm).
+    2. Calibration reports saturated=True with a note when target exceeds gel-sealing plateau.
+    3. API rejects unknown run_id (404), empty/zero-weight formulations (400), and D10 > D50 (400).
+    """
+    import http.cookiejar
+    import json
+    import threading
+    import urllib.error
+    import urllib.request
+
+    from asd_disint.engine import calibrate_k_gel, preview_ct_tablet
+    from tabpore.app.server import Workspace, make_server
+
+    # 1. Full tablet parcel count should stay rich (not collapse to ~70 blobs) at Δx = 0.5 µm
+    pv_25 = preview_ct_tablet({"exemplar_id": "exemplar_scan_a", "sim_domain": "full_tablet", "structure": {"sim_voxel_um": 25.0}})
+    pv_05 = preview_ct_tablet({"exemplar_id": "exemplar_scan_a", "sim_domain": "full_tablet", "structure": {"sim_voxel_um": 0.5}})
+    n_25 = pv_25["voxel_blend"]["verification"]["n_spheres_total"]
+    n_05 = pv_05["voxel_blend"]["verification"]["n_spheres_total"]
+    assert n_05 >= n_25 and n_05 > 500
+
+    # 2. Calibration saturation flag on unreachable 60 min target for low-cohesion Scan A
+    cal_sat = calibrate_k_gel({"exemplar_id": "exemplar_scan_a"}, 60.0)
+    assert cal_sat["saturated"] is True
+    assert "plateau" in cal_sat["note"].lower()
+
+    # 3. API HTTP 404 / 400 validation
+    srv = make_server(tmp_path / "ws_val", port=0)
+    port = srv.server_address[1]
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    try:
+        cj = http.cookiejar.CookieJar()
+        op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
+        op.open(f"http://127.0.0.1:{port}/?key={srv.ws.token}").read()
+
+        def post(path, body):
+            req = urllib.request.Request(
+                f"http://127.0.0.1:{port}{path}",
+                data=json.dumps(body).encode(),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            try:
+                r = op.open(req)
+                return r.status, json.loads(r.read())
+            except urllib.error.HTTPError as e:
+                return e.code, json.loads(e.read())
+
+        st, d = post("/api/asd/simulate", {"run_id": "nonexistent-run-id"})
+        assert st == 404 and "not found" in d["error"].lower()
+
+        st, d = post("/api/asd/ct_preview", {"formulation": []})
+        assert st == 400 and "at least one" in d["error"].lower()
+
+        st, d = post("/api/asd/simulate", {"formulation": [{"name": "ASD", "role": "asd_polymer", "weight_pct": 0}]})
+        assert st == 400 and "greater than 0" in d["error"].lower()
+
+        st, d = post("/api/asd/simulate", {
+            "formulation": [{"name": "MCC", "role": "filler_insoluble", "weight_pct": 100, "d10_um": 150, "d50_um": 100, "d90_um": 190}]
+        })
+        assert st == 400 and "d10" in d["error"].lower()
+    finally:
+        srv.jobs.shutdown()
+        srv.shutdown()
+        srv.server_close()
+
+
+

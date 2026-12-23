@@ -24,6 +24,12 @@ html.dark {
   --band-border: rgba(52, 211, 153, .45);
 }
 
+html.theme-switching *,
+html.theme-switching *::before,
+html.theme-switching *::after {
+  transition: none !important;
+}
+
 .wrap.wide { max-width: 1460px; }
 .top-right-actions { display: flex; align-items: center; gap: 8px; }
 
@@ -118,6 +124,10 @@ html.dark {
   color: var(--acc);
   font-weight: 600;
   box-shadow: 0 1px 2px rgba(15, 23, 42, .08);
+}
+html.dark .seg-btn.active {
+  color: #93C5FD;
+  background: #1B273A;
 }
 
 /* Badges & notices */
@@ -352,13 +362,13 @@ html.dark {
 
 .setup1-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.55fr) 440px;
+  grid-template-columns: minmax(0, 1.75fr) 390px;
   gap: 16px;
   align-items: start;
 }
-@media (max-width: 1220px) { .setup1-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 1180px) { .setup1-grid { grid-template-columns: minmax(0, 1fr); } }
 
-.form-card { padding: 16px 18px; display: grid; gap: 14px; }
+.form-card { padding: 15px 16px; display: grid; gap: 14px; }
 .form-card-head {
   display: flex;
   flex-wrap: wrap;
@@ -372,7 +382,7 @@ html.dark {
 .form-tbl-wrap { overflow-x: auto; border: 1px solid var(--rule); border-radius: 10px; }
 table.form-tbl { width: 100%; border-collapse: collapse; font-size: 11.5px; }
 table.form-tbl th {
-  padding: 7px 5px;
+  padding: 6px 4px;
   text-align: left;
   background: var(--surface-2);
   border-bottom: 1px solid var(--rule);
@@ -380,12 +390,13 @@ table.form-tbl th {
   color: var(--mute);
   white-space: nowrap;
 }
-table.form-tbl td { padding: 6px 4px; border-bottom: 1px solid var(--rule); vertical-align: middle; }
+table.form-tbl td { padding: 5px 3px; border-bottom: 1px solid var(--rule); vertical-align: middle; }
 table.form-tbl tr:last-child td { border-bottom: 0; }
-table.form-tbl input, table.form-tbl select { height: 28px; padding: 0 5px; font-size: 11.5px; }
-table.form-tbl input[type=text] { min-width: 132px; width: 100%; }
-table.form-tbl select { min-width: 96px; max-width: 116px; }
-table.form-tbl input[type=number] { width: 46px; text-align: right; -moz-appearance: textfield; }
+table.form-tbl input, table.form-tbl select { height: 27px; padding: 0 4px; font-size: 11px; }
+table.form-tbl input[type=text] { min-width: 108px; width: 100%; }
+table.form-tbl select { min-width: 82px; max-width: 102px; }
+table.form-tbl input[type=number] { width: 42px; text-align: right; -moz-appearance: textfield; }
+table.form-tbl .btn.sm { height: 26px; padding: 0 6px; font-size: 11px; }
 table.form-tbl input[type=number]::-webkit-inner-spin-button,
 table.form-tbl input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 
@@ -617,8 +628,20 @@ dialog.psd-dlg { width: min(680px, calc(100vw - 24px)); }
 .me-title { font-size: 12.5px; font-weight: 600; color: var(--ink-strong); margin-bottom: 10px; }
 .form-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .f-lbl { display: grid; gap: 4px; font-size: 12px; font-weight: 500; color: var(--ink-2); }
-.ep-radio { display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--ink-2); cursor: pointer; flex-wrap: wrap; }
-.ep-num { width: 66px; height: 30px; padding: 0 7px; font-size: 12px; text-align: right; }
+.ep-radio { display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--ink-2); cursor: pointer; flex-wrap: nowrap; }
+input[type=number].ep-num { width: 68px; flex-shrink: 0; height: 30px; padding: 0 7px; font-size: 12px; text-align: right; }
+
+.psd-dlg-err {
+  margin-top: 8px;
+  padding: 8px 11px;
+  border-radius: 8px;
+  background: var(--bad-bg);
+  border: 1px solid var(--bad-rule);
+  color: var(--bad);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+}
 
 .run-bar-card {
   padding: 14px 18px;
@@ -758,7 +781,15 @@ dialog.psd-dlg { width: min(680px, calc(100vw - 24px)); }
 .kin-leg span { display: inline-flex; align-items: center; gap: 5px; }
 .kin-leg i { width: 12px; height: 3px; border-radius: 2px; display: inline-block; }
 .kin-leg i.dash { background: none; border-top: 2px dashed var(--mute); height: 0; }
-#kin-svg { display: block; width: 100%; height: 215px; cursor: crosshair; }
+#kin-svg {
+  display: block;
+  width: 100%;
+  height: 215px;
+  cursor: crosshair;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
 
 /* Bottlenecks & Secondary Time */
 .rank-card { padding: 18px; border-color: var(--acc-border); }
@@ -822,4 +853,11 @@ table.cmp-tbl tr.is-base td { background: var(--acc-soft); }
   border: 1px solid var(--rule);
   font: 500 12px/1.4 var(--font-mono);
   color: var(--ink-strong);
+  display: grid;
+  gap: 5px;
+}
+.cal-warn {
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  color: var(--warn-ink);
 }
