@@ -15,6 +15,68 @@ Every run writes QC figures so that you can check the segmentation by eye, a `su
 
 ![The results page of the app for a laser-sintered tablet](docs/images/app_results.png)
 
+---
+
+## Quick Installation Guide (No Coding Required)
+
+> **Never coded before? You're in the right place.**
+> You do **not** need Git, a code editor, or any programming experience. `tabpore` runs as a regular point-and-click app in your web browser, and your scans never leave your computer.
+
+### Step 1 — Install Python (one time only)
+
+`tabpore` runs on Python (version 3.10 or newer). If you aren't sure whether you have it, just install the latest version:
+
+1. Go to **[python.org/downloads](https://www.python.org/downloads/)** and click the yellow **Download Python** button.
+2. Open the file you just downloaded:
+   - **On Windows:** **Check the box "Add python.exe to PATH"** at the bottom of the installer window, then click **Install Now**.
+   - **On Mac:** Open the `.pkg` file and click **Continue** through the steps until it finishes.
+
+### Step 2 — Install & open `tabpore`
+
+#### On Windows
+1. Press the **Windows key** on your keyboard, type `cmd`, and press **Enter** (a black window called *Command Prompt* will open).
+2. Copy the two lines below, right-click inside the black window to paste them, and press **Enter**:
+   ```powershell
+   py -m pip install "https://github.com/Drug-Product-Tools/Tablet_uCT_scan/archive/refs/heads/main.zip"
+   py -m tabpore app
+   ```
+
+#### On Mac
+1. Press **`⌘ Command + Space`**, type `Terminal`, and press **Enter** (a small text window will open).
+2. Copy the three lines below, press **`⌘ Command + V`** inside the Terminal window to paste them, and press **Enter**:
+   ```bash
+   python3 -m venv ~/tabpore-env
+   ~/tabpore-env/bin/pip install "https://github.com/Drug-Product-Tools/Tablet_uCT_scan/archive/refs/heads/main.zip"
+   ~/tabpore-env/bin/tabpore app
+   ```
+
+> **What to expect the first time:** A lot of text will scroll by for 1–2 minutes while `tabpore` downloads its scientific tools—this is completely normal. When it finishes, your web browser will automatically open the `tabpore` app!
+
+### Step 3 — Opening `tabpore` next time (1 line)
+
+Once installed, you never need to repeat Steps 1–2. Whenever you want to launch `tabpore`, just open Command Prompt (Windows) or Terminal (Mac) and run one line:
+
+- **Windows:** `py -m tabpore app`
+- **Mac:** `~/tabpore-env/bin/tabpore app`
+
+**Important:** Keep that Command Prompt / Terminal window open while you use `tabpore` in your browser (it is the engine running the app on your computer). When you are finished, simply close the browser tab and close that window.
+
+<details>
+<summary><strong>Updating later &amp; common troubleshooting</strong></summary>
+
+- **Update `tabpore` to the newest version:**
+  - **Windows:** `py -m pip install --upgrade --force-reinstall --no-deps "https://github.com/Drug-Product-Tools/Tablet_uCT_scan/archive/refs/heads/main.zip"`
+  - **Mac:** `~/tabpore-env/bin/pip install --upgrade --force-reinstall --no-deps "https://github.com/Drug-Product-Tools/Tablet_uCT_scan/archive/refs/heads/main.zip"`
+- **Windows says `'py' is not recognized`:** Try replacing `py` with `python` in the commands above. If that still says not recognized, re-run the installer from [python.org/downloads](https://www.python.org/downloads/), choose **Modify**, and make sure **"Add Python to environment variables"** (or **"Add python.exe to PATH"**) is checked.
+- **Mac asks to install "Command Line Developer Tools":** Click **Install**, wait a couple of minutes for it to finish, then paste the Step 2 commands again.
+- **My web browser didn't open automatically:** Look at the last lines printed in Command Prompt / Terminal for a web address starting with `http://127.0.0.1:8765/?key=...`, copy that entire address, and paste it into Chrome, Edge, Safari, or Firefox.
+- **Want to test `tabpore` without your own micro-CT scan?** Run `py -m tabpore demo` (Windows) or `~/tabpore-env/bin/tabpore demo` (Mac) to analyse a built-in synthetic tablet in under a minute.
+
+</details>
+
+---
+
+**For command-line / Python users:**
 ```bash
 pip install -e ".[viz]"
 tabpore app                                    # the app, in your browser
@@ -27,8 +89,9 @@ tabpore run big_scan.tif -o results/big --voxel-size 10 --low-memory on   # whol
 
 ## Contents
 
+- [Quick Installation Guide (No Coding Required)](#quick-installation-guide-no-coding-required)
 - [What it measures](#what-it-measures)
-- [Install](#install)
+- [Install (Developers & Command Line)](#install-developers--command-line)
 - [The app](#the-app)
 - [Usage](#usage)
 - [Inputs](#inputs)
@@ -62,12 +125,12 @@ tabpore run big_scan.tif -o results/big --voxel-size 10 --low-memory on   # whol
 
 The compression axis is found from the tablet's shape (axis of smallest extent for a disc, of largest extent for a rod), whatever the tablet's orientation in the scanner; set it explicitly if needed.
 
-## Install
+## Install (Developers & Command Line)
 
 Python 3.10 or later.
 
 ```bash
-git clone <this repository> tabpore
+git clone https://github.com/Drug-Product-Tools/Tablet_uCT_scan.git tabpore
 cd tabpore
 pip install -e ".[viz]"        # viz adds plotly for the interactive 3D network view
 pip install -e ".[dev]"        # + pytest and OpenPNM, to run the tests and examples
@@ -75,7 +138,7 @@ pip install -e ".[dev]"        # + pytest and OpenPNM, to run the tests and exam
 
 Dependencies: numpy, scipy, scikit-image, tifffile, Pillow, pandas, matplotlib, PyYAML, numba (compiled kernels), [PoreSpy](https://porespy.org) and edt (fast distance transforms). Tested with Python 3.13, numpy 2.5, scipy 1.18, scikit-image 0.26, numba 0.68, PoreSpy 3.3.1 and OpenPNM 3.6.6.
 
-Without cloning, from GitHub: `pip install "tabpore[viz] @ git+https://github.com/<user>/tabpore"`; from a downloaded copy: `pip install "./tabpore[viz]"`. Once the package is on PyPI, `pip install "tabpore[viz]"` is enough. A wheel built with `python -m build` holds everything the app needs, the 3D library and fonts included.
+Without cloning, from GitHub: `pip install "tabpore[viz] @ git+https://github.com/Drug-Product-Tools/Tablet_uCT_scan.git"`; from a downloaded copy: `pip install "./tabpore[viz]"`. Once the package is on PyPI, `pip install "tabpore[viz]"` is enough. A wheel built with `python -m build` holds everything the app needs, the 3D library and fonts included.
 
 ## The app
 
