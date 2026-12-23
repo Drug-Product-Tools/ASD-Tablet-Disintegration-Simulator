@@ -18,6 +18,7 @@ Combines:
 from __future__ import annotations
 
 import base64
+import json
 import math
 from pathlib import Path
 from typing import Any
@@ -31,6 +32,7 @@ from .parameters import (
     PERCOLATION_REFS,
     ROLE_PARAM_KEYS,
     default_parameter_values,
+    psd_volume_distribution,
     weight_to_volume_fractions,
 )
 
@@ -73,60 +75,145 @@ def _clamp(x: float, lo: float, hi: float) -> float:
     return max(lo, min(hi, x))
 
 
+def load_tabpore_viewer_labels(viewer_dir: Path) -> tuple[np.ndarray, float] | None:
+    """Reconstruct the full 3D segmented micro-CT label volume (0=air, 1=solid, 2=open pore, 3=closed pore)
+    from a completed ``tabpore`` run's ``viewer/meta.json`` and ``labels_<i>.png`` atlases."""
+    meta_path = viewer_dir / "meta.json"
+    if not meta_path.is_file():
+        return None
+    try:
+        from PIL import Image
+
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        atlas = meta.get("labels_atlas")
+        if not atlas or not atlas.get("files"):
+            return None
+        nz, ny, nx = (int(v) for v in atlas["shape_zyx"])
+        cols = int(atlas["cols"])
+        per = int(atlas["per"])
+        vol = np.zeros((nz, ny, nx), dtype=np.uint8)
+        z_cur = 0
+        for fname in atlas["files"]:
+            fp = viewer_dir / fname
+            if not fp.is_file():
+                return None
+            img = np.asarray(Image.open(fp).convert("L"), dtype=np.uint8)
+            n_in_file = min(per, nz - z_cur)
+            for k in range(n_in_file):
+                r, c = divmod(k, cols)
+                tile = img[r * ny : (r + 1) * ny, c * nx : (c + 1) * nx]
+                # viewer_data.py stores lab * 85 (0=air, 85=solid, 170=open, 255=closed)
+                vol[z_cur + k] = np.clip((tile.astype(np.uint16) + 42) // 85, 0, 3).astype(np.uint8)
+            z_cur += n_in_file
+        disp_um = float(meta.get("display_voxel_um") or meta.get("voxel_size_um") or 10.0)
+        return vol, disp_um
+    except Exception:
+        return None
+
+
+def _resample_ct_labels(arr: np.ndarray, target_xy: int, source_vox_um: float) -> tuple[np.ndarray, float]:
+    """Resample a real 3D segmented micro-CT label volume (0/1/2/3) to ``target_xy`` along the
+    largest lateral axis while preserving the full tablet envelope shape AND open/closed porosity."""
+    nz, ny, nx = arr.shape
+    lat = max(ny, nx)
+    if lat <= target_xy:
+        return np.asarray(arr, dtype=np.uint8), float(source_vox_um)
+
+    scale = target_xy / float(lat)
+    tz = max(8, int(round(nz * scale)))
+    ty = max(8, int(round(ny * scale)))
+    tx = max(8, int(round(nx * scale)))
+
+    # Preserve exact envelope and open/closed pore fractions via area/block zoom (order=1)
+    env_f = ndimage.zoom((arr > 0).astype(np.float32), (tz / nz, ty / ny, tx / nx), order=1)
+    open_f = ndimage.zoom((arr == 2).astype(np.float32), (tz / nz, ty / ny, tx / nx), order=1)
+    closed_f = ndimage.zoom((arr == 3).astype(np.float32), (tz / nz, ty / ny, tx / nx), order=1)
+
+    envelope = env_f >= 0.45
+    src_env = max(1, int((arr > 0).sum()))
+    open_target = float((arr == 2).sum()) / src_env
+    closed_target = float((arr == 3).sum()) / src_env
+
+    out = np.zeros((tz, ty, tx), dtype=np.uint8)
+    out[envelope] = 1
+    if envelope.any():
+        if open_target > 1e-4:
+            o_vals = open_f[envelope]
+            thr_o = float(np.quantile(o_vals, max(0.0, 1.0 - open_target)))
+            is_open = envelope & (open_f >= max(thr_o, 1e-4))
+            out[is_open] = 2
+        if closed_target > 1e-4:
+            rem = envelope & (out == 1)
+            if rem.any():
+                c_vals = closed_f[rem]
+                frac_c = min(0.95, closed_target / max(1.0 - open_target, 0.05))
+                thr_c = float(np.quantile(c_vals, max(0.0, 1.0 - frac_c)))
+                is_closed = rem & (closed_f >= max(thr_c, 1e-4))
+                out[is_closed] = 3
+
+    return out, float(source_vox_um / scale)
+
+
 def load_or_build_ct_volume(
     structure: dict[str, Any],
     *,
-    grid_xy: int = 28,
+    grid_xy: int = 38,
     seed: int = 42,
     labels_path: Path | None = None,
-) -> tuple[np.ndarray, float]:
+    viewer_dir: Path | None = None,
+    return_origin: bool = False,
+) -> tuple[Any, ...]:
     """Return a 3D segmented tablet label grid (0=air, 1=solid, 2=open pore, 3=closed pore)
-    and its physical voxel edge size in µm.
+    and its effective physical voxel edge size in µm (plus optional ``ct_origin`` string).
 
-    If ``labels_path`` points to a real ``tabpore`` ``labels.npy``, extracts/resamples it;
-    otherwise builds a calibrated 3D micro-CT cylindrical tablet matching the scan's
-    measured open/closed porosity, aspect ratio, and effective pore radius.
+    Priority:
+    1. Real ``tabpore`` segmented micro-CT volume from ``viewer_dir`` (``labels_*.png`` atlas).
+    2. Real ``labels.npy`` volume if supplied via ``labels_path``.
+    3. Calibrated full-tablet 3D micro-CT benchmark volume matching the scan's measured
+       diameter, thickness, open/closed porosity, and effective pore radius.
     """
+    if viewer_dir is not None:
+        loaded = load_tabpore_viewer_labels(viewer_dir)
+        if loaded is not None:
+            raw_lab, disp_um = loaded
+            sub, eff_um = _resample_ct_labels(raw_lab, int(grid_xy), disp_um)
+            return (sub, eff_um, "tabpore_real_ct") if return_origin else (sub, eff_um)
+
+    if labels_path is not None and labels_path.is_file():
+        arr = np.load(labels_path, mmap_mode="r")
+        native_um = float(structure.get("voxel_size_um", 10.0))
+        sub, eff_um = _resample_ct_labels(np.asarray(arr, dtype=np.uint8), int(grid_xy), native_um)
+        return (sub, eff_um, "tabpore_real_ct") if return_origin else (sub, eff_um)
+
     diam_mm = max(2.0, float(structure.get("diameter_mm", 10.0)))
     thick_mm = max(1.0, float(structure.get("thickness_mm", 3.5)))
     aspect = _clamp(thick_mm / diam_mm, 0.18, 0.75)
 
-    if labels_path is not None and labels_path.is_file():
-        arr = np.load(labels_path, mmap_mode="r")
-        nz, ny, nx = arr.shape
-        step_xy = max(1, int(round(max(ny, nx) / grid_xy)))
-        step_z = max(1, int(round(nz / max(8, int(round(grid_xy * aspect))))))
-        sub = np.asarray(arr[::step_z, ::step_xy, ::step_xy], dtype=np.uint8)
-        native_um = float(structure.get("voxel_size_um", 10.0))
-        return sub, native_um * step_xy
-
-    # Calibrated synthetic CT cylinder matching real tabpore scan metrics
+    # Calibrated full-tablet 3D micro-CT benchmark volume matching measured scan metrics
     rng = np.random.default_rng(seed)
     nx = int(grid_xy)
     ny = int(grid_xy)
-    nz = max(8, int(round(nx * aspect)))
+    nz = max(10, int(round(nx * aspect)))
 
     zz, yy, xx = np.mgrid[0:nz, 0:ny, 0:nx]
     cx = (nx - 1) * 0.5
     cy = (ny - 1) * 0.5
     cz = (nz - 1) * 0.5
     r_max = (nx - 2) * 0.48
-    h_half = max(2.0, (nz - 2) * 0.48)
+    h_half = max(2.5, (nz - 2) * 0.48)
 
     rr = np.hypot(xx - cx, yy - cy)
     z_norm = np.abs(zz - cz) / max(h_half, 1.0)
-    # Gentle biconvex rim bevel
-    envelope = (rr <= r_max * (1.0 - 0.04 * z_norm * z_norm)) & (np.abs(zz - cz) <= h_half)
+    # Realistic beveled pharmaceutical tablet cylinder
+    envelope = (rr <= r_max * (1.0 - 0.05 * z_norm * z_norm)) & (np.abs(zz - cz) <= h_half)
 
-    # Multi-scale correlated 3D noise for realistic tortuous open + closed pores
     open_target = _clamp(float(structure.get("open_porosity_pct", 18.0)) / 100.0, 0.02, 0.55)
     closed_target = _clamp(float(structure.get("closed_porosity_pct", 5.0)) / 100.0, 0.0, 0.25)
     tot_target = _clamp(open_target + closed_target, 0.03, 0.65)
 
     raw = rng.standard_normal((nz, ny, nx)).astype(np.float32)
-    # Pore correlation length scales with effective pore radius
     r_e_um = float(structure.get("effective_radius_um", 22.0))
-    sigma_vox = _clamp(0.75 + (r_e_um / 35.0) * 0.65, 0.7, 1.8)
+    sigma_vox = _clamp(0.8 + (r_e_um / 35.0) * 0.75, 0.75, 2.1)
     field = ndimage.gaussian_filter(raw, sigma=sigma_vox)
     env_vals = field[envelope]
     thr = float(np.quantile(env_vals, tot_target))
@@ -145,9 +232,8 @@ def load_or_build_ct_volume(
     labels[is_open_pore] = 2
     labels[is_closed_pore] = 3
 
-    # Effective physical spacing represented by the RVE grid
     eff_vox_um = (diam_mm * 1000.0) / max(2.0 * r_max, 1.0)
-    return labels, eff_vox_um
+    return (labels, eff_vox_um, "benchmark_ct_rve") if return_origin else (labels, eff_vox_um)
 
 
 def assign_homogeneous_phases(
@@ -157,14 +243,16 @@ def assign_homogeneous_phases(
     *,
     seed: int = 42,
 ) -> dict[str, Any]:
-    """Map formulation components homogeneously across micro-CT solid voxels (``labels == 1``).
+    """Map formulation components homogeneously across micro-CT solid voxels (``labels == 1``)
+    using each component's full volume particle-size distribution (empirical PSD bins or
+    split log-normal distribution from D10/D50/D90).
 
-    - Components with ``D50 >= 1.4 * sim_voxel_um`` are seeded as resolved homogeneous
-      multi-voxel particle domains (Voronoi clusters scaled to ``D50 / sim_voxel_um``)
-      preserving exact true volume fractions ``phi_i``.
-    - Components with ``D50 < 1.4 * sim_voxel_um`` are carried homogeneously inside
-      every solid voxel as sub-voxel effective-medium volume fractions.
-    - Also performs a direct 3D 6-connected spanning-cluster percolation check on the ASD phase.
+    - Each component's volume splits continuously at ``d_res = 1.4 * sim_voxel_um``:
+      * ``phi_res_i = phi_i * f_resolved_i`` is placed as polydisperse 3D particle domains
+        whose sizes are sampled from the resolved tail of that component's volume PSD.
+      * ``phi_sub_i = phi_i * f_subvoxel_i`` is carried homogeneously inside the sub-voxel
+        effective-medium blend matrix (``PHASE_HOMOG_BLEND``) and across solid voxels.
+    - Performs a direct 3D 6-connected spanning-cluster percolation check on the ASD phase.
     """
     conv = weight_to_volume_fractions([r for r in formulation if float(r.get("weight_pct", 0.0)) > 0])
     if not conv:
@@ -176,77 +264,140 @@ def assign_homogeneous_phases(
     phase_map[labels == 2] = PHASE_PORE_OPEN
     phase_map[labels == 3] = PHASE_PORE_CLOSED
 
-    resolved = []
-    subvoxel = []
+    enriched: list[dict[str, Any]] = []
+    resolved_list: list[dict[str, Any]] = []
+    subvoxel_list: list[dict[str, Any]] = []
     for c in conv:
-        d50 = float(c.get("d50_um") or 65.0)
-        ratio = d50 / max(sim_voxel_um, 1.0)
+        psd_dist = psd_volume_distribution(c, sim_voxel_um)
+        phi = float(c["volume_fraction"])
+        f_res = float(psd_dist["f_resolved"])
+        f_sub = float(psd_dist["f_subvoxel"])
         item = dict(c)
-        item["d50_to_voxel"] = round(ratio, 2)
-        if ratio >= 1.4:
+        item["d10_um"] = psd_dist["d10_um"]
+        item["d50_um"] = psd_dist["d50_um"]
+        item["d90_um"] = psd_dist["d90_um"]
+        item["psd_source"] = psd_dist["source"]
+        item["psd_cutoff_um"] = psd_dist["cutoff_um"]
+        item["f_resolved"] = round(f_res, 4)
+        item["f_subvoxel"] = round(f_sub, 4)
+        item["phi_resolved"] = round(phi * f_res, 4)
+        item["phi_subvoxel"] = round(phi * f_sub, 4)
+        item["resolved_mean_um"] = psd_dist["resolved_mean_um"]
+        item["d50_to_voxel"] = round(psd_dist["d50_um"] / max(sim_voxel_um, 1.0), 2)
+        if f_res >= 0.85:
             item["voxel_regime"] = "resolved_domain"
-            resolved.append(item)
-        else:
+        elif f_res <= 0.10:
             item["voxel_regime"] = "subvoxel_blend"
-            subvoxel.append(item)
+        else:
+            item["voxel_regime"] = "psd_split"
+        item["_resolved_bins"] = psd_dist["resolved_bins"]
+        enriched.append(item)
+        if f_res > 0.05:
+            resolved_list.append(item)
+        if f_sub > 0.05:
+            subvoxel_list.append(item)
 
     rng = np.random.default_rng(seed + 101)
-    phi_asd_total = sum(c["volume_fraction"] for c in conv if c.get("role") == "asd_polymer")
+    phi_asd_total = sum(c["volume_fraction"] for c in enriched if c.get("role") == "asd_polymer")
+    total_phi_res = sum(c["phi_resolved"] for c in enriched)
+    total_phi_sub = max(0.0, 1.0 - total_phi_res)
 
     if n_solid == 0:
         asd_spanning = False
-    elif not resolved:
-        # Coarse-grained voxel lattice: every solid voxel is a homogeneous blend of all components
+    elif total_phi_res <= 0.05:
+        # Coarse voxel scale: essentially all solid particles are sub-voxel -> homogeneous effective medium
         phase_map[solid_mask] = PHASE_HOMOG_BLEND
         asd_spanning = phi_asd_total >= PERCOLATION_REFS["site_sc_6"]["value"]
     else:
-        # Seed homogeneous particle clusters matching resolved components' true volume fractions
-        res_total_v = sum(c["volume_fraction"] for c in resolved) or 1.0
+        # Place polydisperse 3D particle domains drawn from each component's resolved volume PSD tail,
+        # reserving exact solid volume fraction total_phi_sub for the fine sub-voxel blend matrix.
+        nz, ny, nx = labels.shape
         coords = np.argwhere(solid_mask)
-        # Generate one smooth random spatial priority field per resolved component so domains have
-        # realistic particle cluster sizes (~D50/dx) while maintaining exact target volume fractions
-        if len(resolved) == 1:
-            phase_map[solid_mask] = ROLE_TO_PHASE.get(resolved[0].get("role", "asd_polymer"), PHASE_ASD)
-        else:
-            # Build smooth Voronoi-like score fields; assign solid voxels iteratively to match exact counts
-            scores = np.empty((len(resolved), n_solid), dtype=np.float32)
-            for idx, c in enumerate(resolved):
-                d50 = float(c.get("d50_um") or 70.0)
-                corr = _clamp((d50 / max(sim_voxel_um, 1.0)) * 0.25, 0.5, 2.2)
-                fld = ndimage.gaussian_filter(rng.standard_normal(labels.shape).astype(np.float32), sigma=corr)
-                vals = fld[solid_mask]
-                # Standardize so every component has comparable spatial amplitude
-                std = float(vals.std()) or 1.0
-                scores[idx] = (vals - float(vals.mean())) / std
+        assigned = np.full(labels.shape, -1, dtype=np.int16)
+        phase_map[solid_mask] = PHASE_HOMOG_BLEND
 
-            # Exact volume-fraction quota assignment (greedy by highest relative score)
-            targets = [int(round(n_solid * (c["volume_fraction"] / res_total_v))) for c in resolved]
-            targets[0] += n_solid - sum(targets)
-            assigned = np.full(n_solid, -1, dtype=np.int16)
-            # Assign smaller components first so minor phases (CCS, salt) get clean discrete pockets
-            order = sorted(range(len(resolved)), key=lambda i: targets[i])
-            for idx in order:
-                need = max(0, targets[idx])
-                if need == 0:
+        # Only place explicit domains for components with non-trivial resolved volume quota
+        active_res = [c for c in enriched if c["phi_resolved"] > 0.005]
+        # Order smallest resolved quota first so minor phases (CCS, salt) get crisp polydisperse pockets
+        active_res.sort(key=lambda c: c["phi_resolved"])
+
+        # Fast polydisperse particle seeding on the 3D solid voxel mask
+        for idx, c in enumerate(active_res):
+            target_vox = int(round(n_solid * c["phi_resolved"]))
+            if target_vox <= 0:
+                continue
+            p_code = ROLE_TO_PHASE.get(c.get("role", "asd_polymer"), PHASE_ASD)
+            rbins = c.get("_resolved_bins") or [{"d_um": c["resolved_mean_um"], "w": 1.0}]
+            d_vals = np.array([b["d_um"] for b in rbins], dtype=np.float32)
+            w_vals = np.array([b["w"] for b in rbins], dtype=np.float64)
+            w_vals /= max(float(w_vals.sum()), 1e-9)
+
+            placed = 0
+            # Sample candidate centers uniformly from unassigned solid voxels
+            avail_mask = solid_mask & (assigned < 0)
+            avail_coords = np.argwhere(avail_mask)
+            if len(avail_coords) == 0:
+                break
+
+            if len(active_res) == 1 and total_phi_sub <= 0.05:
+                phase_map[avail_mask] = p_code
+                assigned[avail_mask] = idx
+                continue
+
+            # Stamp polydisperse spherical domains whose diameters are sampled from the PSD tail
+            max_draws = min(1600, max(40, target_vox))
+            sampled_d = rng.choice(d_vals, size=max_draws, p=w_vals)
+            # Map physical diameter to voxel radius (clamped sensibly to grid size)
+            radii_vox = np.clip((sampled_d / max(sim_voxel_um, 1.0)) * 0.5, 0.75, max(2.0, nx * 0.14))
+            perm = rng.integers(0, len(avail_coords), size=max_draws)
+
+            for k in range(max_draws):
+                if placed >= target_vox:
+                    break
+                cz0, cy0, cx0 = avail_coords[perm[k]]
+                if assigned[cz0, cy0, cx0] >= 0:
                     continue
-                unassigned_idx = np.flatnonzero(assigned < 0)
-                if need >= len(unassigned_idx):
-                    assigned[unassigned_idx] = idx
-                else:
-                    sc = scores[idx, unassigned_idx]
-                    top = np.argpartition(sc, -need)[-need:]
-                    assigned[unassigned_idx[top]] = idx
+                rad = float(radii_vox[k])
+                ri = int(math.ceil(rad))
+                z0, z1 = max(0, cz0 - ri), min(nz, cz0 + ri + 1)
+                y0, y1 = max(0, cy0 - ri), min(ny, cy0 + ri + 1)
+                x0, x1 = max(0, cx0 - ri), min(nx, cx0 + ri + 1)
+                sub_avail = solid_mask[z0:z1, y0:y1, x0:x1] & (assigned[z0:z1, y0:y1, x0:x1] < 0)
+                if not sub_avail.any():
+                    continue
+                zz, yy, xx = np.ogrid[z0:z1, y0:y1, x0:x1]
+                sphere = ((zz - cz0) ** 2 + (yy - cy0) ** 2 + (xx - cx0) ** 2) <= (rad * rad + 0.25)
+                hit = sub_avail & sphere
+                n_hit = int(hit.sum())
+                if n_hit == 0:
+                    continue
+                assigned[z0:z1, y0:y1, x0:x1][hit] = idx
+                phase_map[z0:z1, y0:y1, x0:x1][hit] = p_code
+                placed += n_hit
 
-            phase_codes = np.array([ROLE_TO_PHASE.get(c.get("role", "asd_polymer"), PHASE_ASD) for c in resolved], dtype=np.uint8)
-            phase_map[coords[:, 0], coords[:, 1], coords[:, 2]] = phase_codes[np.maximum(assigned, 0)]
+            # Top up any tiny remaining quota smoothly via random available solid voxels
+            rem_need = target_vox - placed
+            if rem_need > 0:
+                rem_coords = np.argwhere(solid_mask & (assigned < 0))
+                if len(rem_coords) > 0:
+                    take = min(rem_need, len(rem_coords))
+                    sel = rem_coords[rng.choice(len(rem_coords), size=take, replace=False)]
+                    assigned[sel[:, 0], sel[:, 1], sel[:, 2]] = idx
+                    phase_map[sel[:, 0], sel[:, 1], sel[:, 2]] = p_code
 
-        # Direct 3D 6-connected spanning-cluster percolation test on the actual 3D ASD phase voxels!
-        asd_voxels = phase_map == PHASE_ASD
+        # Direct 3D 6-connected spanning-cluster percolation check on ASD-carrying voxels
+        phi_asd_in_sub = (
+            sum(c["phi_subvoxel"] for c in enriched if c.get("role") == "asd_polymer") / max(total_phi_sub, 1e-6)
+            if total_phi_sub > 0.02
+            else 0.0
+        )
+        asd_voxels = (phase_map == PHASE_ASD) | (
+            (phase_map == PHASE_HOMOG_BLEND) & (phi_asd_in_sub >= PERCOLATION_REFS["site_sc_6"]["value"])
+        )
         if not asd_voxels.any():
             asd_spanning = phi_asd_total >= PERCOLATION_REFS["site_sc_6"]["value"]
         else:
             cc, _ = ndimage.label(asd_voxels)
-            # Check spanning along Z, Y, or X across the tablet envelope
             env_z = np.flatnonzero(solid_mask.any(axis=(1, 2)))
             env_y = np.flatnonzero(solid_mask.any(axis=(0, 2)))
             env_x = np.flatnonzero(solid_mask.any(axis=(0, 1)))
@@ -255,19 +406,22 @@ def assign_homogeneous_phases(
             span_x = bool(np.intersect1d(cc[:, :, env_x[0]], cc[:, :, env_x[-1]])[np.intersect1d(cc[:, :, env_x[0]], cc[:, :, env_x[-1]]) > 0].size) if len(env_x) > 1 else False
             asd_spanning = span_z or span_y or span_x
 
-    # Mode summary string
-    if not resolved:
+    # Clean internal helper key before returning JSON-serializable dicts
+    clean_comps = [{k: v for k, v in c.items() if not k.startswith("_")} for c in enriched]
+    if total_phi_res <= 0.10:
         blend_mode = "homogenized_effective_medium"
-    elif subvoxel:
-        blend_mode = "hybrid_resolved_and_subvoxel"
+    elif total_phi_sub > 0.10:
+        blend_mode = "psd_polydisperse_and_subvoxel"
     else:
-        blend_mode = "particle_resolved_homogeneous"
+        blend_mode = "psd_particle_resolved"
 
     return {
         "phase_map": phase_map,
-        "components": resolved + subvoxel,
-        "resolved": resolved,
-        "subvoxel": subvoxel,
+        "components": clean_comps,
+        "resolved": [c for c in clean_comps if c["f_resolved"] > 0.05],
+        "subvoxel": [c for c in clean_comps if c["f_subvoxel"] > 0.05],
+        "resolved_vol_pct": round(100.0 * total_phi_res, 1),
+        "subvoxel_vol_pct": round(100.0 * total_phi_sub, 1),
         "blend_mode": blend_mode,
         "sim_voxel_um": float(sim_voxel_um),
         "asd_volume_fraction": round(phi_asd_total, 4),
@@ -596,21 +750,86 @@ def _run_ca_single(
     if capture_snapshots and env_coords is not None:
         nz, ny, nx = labels.shape
         ph_vec = phase_map[env_coords[:, 0], env_coords[:, 1], env_coords[:, 2]]
+        ct_vec = labels[env_coords[:, 0], env_coords[:, 1], env_coords[:, 2]]
         out["ca_3d"] = {
             "shape_zyx": [int(nz), int(ny), int(nx)],
             "n_voxels": int(len(env_coords)),
             "coords_b64": base64.b64encode(env_coords.astype(np.uint8).tobytes()).decode("ascii"),
+            "ct_labels_b64": base64.b64encode(ct_vec.astype(np.uint8).tobytes()).decode("ascii"),
             "phases_b64": base64.b64encode(ph_vec.astype(np.uint8).tobytes()).decode("ascii"),
             "frames": snapshots,
         }
     return out
 
 
+def _choose_full_grid_xy(sim_voxel_um: float, payload: dict[str, Any]) -> int:
+    if "grid_xy" in payload:
+        return int(_clamp(int(payload["grid_xy"]), 16, 56))
+    return 44 if sim_voxel_um <= 12 else 38 if sim_voxel_um <= 30 else 32 if sim_voxel_um <= 60 else 24
+
+
+def preview_ct_tablet(
+    payload: dict[str, Any],
+    *,
+    labels_path: Path | None = None,
+    viewer_dir: Path | None = None,
+) -> dict[str, Any]:
+    """Fast full-tablet 3D micro-CT voxel & PSD homogeneous phase preview (for Tab 1)."""
+    ex_id = payload.get("exemplar_id")
+    base_ex = EXEMPLARS.get(ex_id) if ex_id in EXEMPLARS else EXEMPLARS["exemplar_scan_a"]
+    structure = dict(base_ex["structure"])
+    if isinstance(payload.get("structure"), dict):
+        structure.update({k: v for k, v in payload["structure"].items() if v is not None})
+    formulation = payload.get("formulation") or base_ex["formulation"]
+    seed = int(payload.get("seed") or 42)
+    sim_voxel_um = float(structure.get("sim_voxel_um") or structure.get("voxel_size_um") or 25.0)
+    g_xy = _choose_full_grid_xy(sim_voxel_um, payload)
+
+    labels, eff_vox_um, ct_origin = load_or_build_ct_volume(
+        structure, grid_xy=g_xy, seed=seed, labels_path=labels_path, viewer_dir=viewer_dir, return_origin=True
+    )
+    phase_info = assign_homogeneous_phases(labels, formulation, sim_voxel_um, seed=seed)
+    envelope = labels > 0
+    env_coords = np.argwhere(envelope)
+    nz, ny, nx = labels.shape
+    ph_vec = phase_info["phase_map"][env_coords[:, 0], env_coords[:, 1], env_coords[:, 2]]
+    ct_vec = labels[env_coords[:, 0], env_coords[:, 1], env_coords[:, 2]]
+    n_env = max(1, int(envelope.sum()))
+    return {
+        "ct_origin": ct_origin,
+        "structure": dict(structure, sim_voxel_um=sim_voxel_um, eff_grid_voxel_um=round(eff_vox_um, 1)),
+        "effective_formulation": phase_info["components"],
+        "voxel_blend": {
+            "sim_voxel_um": sim_voxel_um,
+            "blend_mode": phase_info["blend_mode"],
+            "resolved_vol_pct": phase_info["resolved_vol_pct"],
+            "subvoxel_vol_pct": phase_info["subvoxel_vol_pct"],
+            "n_resolved": len(phase_info["resolved"]),
+            "n_subvoxel": len(phase_info["subvoxel"]),
+            "asd_percolating_3d": phase_info["asd_percolating_3d"],
+        },
+        "ct_stats": {
+            "n_envelope_voxels": int(len(env_coords)),
+            "solid_pct": round(100.0 * float((ct_vec == 1).sum()) / n_env, 1),
+            "open_pore_pct": round(100.0 * float((ct_vec == 2).sum()) / n_env, 1),
+            "closed_pore_pct": round(100.0 * float((ct_vec == 3).sum()) / n_env, 1),
+        },
+        "tablet_3d": {
+            "shape_zyx": [int(nz), int(ny), int(nx)],
+            "n_voxels": int(len(env_coords)),
+            "coords_b64": base64.b64encode(env_coords.astype(np.uint8).tobytes()).decode("ascii"),
+            "ct_labels_b64": base64.b64encode(ct_vec.astype(np.uint8).tobytes()).decode("ascii"),
+            "phases_b64": base64.b64encode(ph_vec.astype(np.uint8).tobytes()).decode("ascii"),
+        },
+    }
+
+
 def simulate_disintegration(
     payload: dict[str, Any],
     *,
     labels_path: Path | None = None,
-    grid_xy: int = 26,
+    viewer_dir: Path | None = None,
+    grid_xy: int = 38,
 ) -> dict[str, Any]:
     """Run the full 3D micro-CT voxel CA simulation, knock-out bottleneck ranking,
     and Top-5 OAT high-impact parameter sensitivity analysis."""
@@ -643,21 +862,21 @@ def simulate_disintegration(
 
     seed = int(payload.get("seed") or 42)
     sim_voxel_um = float(structure.get("sim_voxel_um") or structure.get("voxel_size_um") or 25.0)
-    # Adjust CA grid density smoothly with chosen voxel size so coarser voxels visibly coarsen the 3D lattice
-    if "grid_xy" in payload:
-        g_xy = int(_clamp(int(payload["grid_xy"]), 14, 40))
-    else:
-        g_xy = 28 if sim_voxel_um <= 12 else 24 if sim_voxel_um <= 30 else 18 if sim_voxel_um <= 60 else 14
+    g_xy = _choose_full_grid_xy(sim_voxel_um, payload)
 
-    labels, eff_vox_um = load_or_build_ct_volume(structure, grid_xy=g_xy, seed=seed, labels_path=labels_path)
+    labels, eff_vox_um, ct_origin = load_or_build_ct_volume(
+        structure, grid_xy=g_xy, seed=seed, labels_path=labels_path, viewer_dir=viewer_dir, return_origin=True
+    )
     phase_info = assign_homogeneous_phases(labels, eff_input_form, sim_voxel_um, seed=seed)
 
-    # Primary 3D CA run (with 3D cutaway snapshots)
+    # Primary 3D CA run on the full voxelized tablet (with 16 snapshots)
     main = _run_ca_single(labels, phase_info, structure, medium, params, endpoint, capture_snapshots=True)
     t0 = main["t_disint_s"]
 
-    # Fast coarse grid (16x16) for knock-out ranking & OAT Top-5 sensitivity (~150 ms total!)
-    ko_labels, _ = load_or_build_ct_volume(structure, grid_xy=16, seed=seed, labels_path=labels_path)
+    # Fast coarse grid (18x18) derived from the SAME CT volume for knock-out ranking & OAT Top-5 sensitivity
+    ko_labels, _ = load_or_build_ct_volume(
+        structure, grid_xy=18, seed=seed, labels_path=labels_path, viewer_dir=viewer_dir
+    )
     ko_phase = assign_homogeneous_phases(ko_labels, eff_input_form, sim_voxel_um, seed=seed)
     t_ko_base = _run_ca_single(ko_labels, ko_phase, structure, medium, params, endpoint)["t_disint_s"]
 
@@ -773,11 +992,13 @@ def simulate_disintegration(
             if params[k] < spec.lit_range[0] - 1e-9 or params[k] > spec.lit_range[1] + 1e-9:
                 out_of_band.append(k)
 
+    origin_lbl = "Real tabpore micro-CT volume" if ct_origin == "tabpore_real_ct" else "Benchmark CT volume"
     return {
         "engine_mode": "ca_3d_v1",
+        "ct_origin": ct_origin,
         "engine_notice": (
-            f"3D Micro-CT Voxel CA Engine (v1) · grid {list(labels.shape)} · "
-            f"blend mode: {phase_info['blend_mode']} at Δx = {sim_voxel_um:g} µm"
+            f"{origin_lbl} · full tablet grid {list(labels.shape)} ({main['ca_3d']['n_voxels']:,} voxels) · "
+            f"PSD blend: {phase_info['resolved_vol_pct']:.0f}% resolved / {phase_info['subvoxel_vol_pct']:.0f}% sub-voxel at Δx = {sim_voxel_um:g} µm"
         ),
         "structure": dict(structure, sim_voxel_um=sim_voxel_um, eff_grid_voxel_um=round(eff_vox_um, 1)),
         "medium": medium,
@@ -787,6 +1008,8 @@ def simulate_disintegration(
         "voxel_blend": {
             "sim_voxel_um": sim_voxel_um,
             "blend_mode": phase_info["blend_mode"],
+            "resolved_vol_pct": phase_info["resolved_vol_pct"],
+            "subvoxel_vol_pct": phase_info["subvoxel_vol_pct"],
             "n_resolved": len(phase_info["resolved"]),
             "n_subvoxel": len(phase_info["subvoxel"]),
             "asd_percolating_3d": phase_info["asd_percolating_3d"],
@@ -829,6 +1052,7 @@ def calibrate_k_gel(
     target_time_min: float,
     *,
     labels_path: Path | None = None,
+    viewer_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Fit open gel growth constant ``k_gel_um_s05`` to match a measured USP disintegration time."""
     from .exemplar import _effective_formulation
@@ -856,13 +1080,14 @@ def calibrate_k_gel(
     eff_input_form = _effective_formulation(formulation, params)
     seed = int(payload.get("seed") or 42)
     sim_voxel_um = float(structure.get("sim_voxel_um") or structure.get("voxel_size_um") or 25.0)
-    labels, _ = load_or_build_ct_volume(structure, grid_xy=18, seed=seed, labels_path=labels_path)
+    labels, _ = load_or_build_ct_volume(
+        structure, grid_xy=18, seed=seed, labels_path=labels_path, viewer_dir=viewer_dir
+    )
     phase_info = assign_homogeneous_phases(labels, eff_input_form, sim_voxel_um, seed=seed)
 
     best_k = params["k_gel_um_s05"]
     best_t = 0.0
     best_err = float("inf")
-    # Stage 1: coarse log-spaced + linear sweep across [0.15, 20.0]
     coarse_grid = np.unique(np.concatenate([np.linspace(0.15, 4.0, 16), np.linspace(4.5, 20.0, 16)]))
     for k in coarse_grid:
         t_pred = _run_ca_single(labels, phase_info, structure, medium, dict(params, k_gel_um_s05=float(k)), endpoint)["t_disint_s"]
@@ -872,7 +1097,6 @@ def calibrate_k_gel(
             best_k = float(k)
             best_t = float(t_pred)
 
-    # Stage 2: fine local refinement around best_k
     lo_k = max(0.1, best_k - 1.0)
     hi_k = min(20.0, best_k + 1.0)
     for k in np.linspace(lo_k, hi_k, 13):

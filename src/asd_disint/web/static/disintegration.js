@@ -1,4 +1,4 @@
-/* ASD Tablet Disintegration Simulator (v2) — 3D Micro-CT Voxel CA Frontend */
+/* ASD Tablet Disintegration Simulator (v2.1) — Full Micro-CT Voxel CA & Volume-PSD Frontend */
 (function () {
   'use strict';
 
@@ -19,17 +19,24 @@
 
   // Phase codes from engine.py
   const PHASE_INFO = {
-    0:  { label: 'Open CT pore',        color: '#1E293B', hex: 0x1E293B },
-    1:  { label: 'Closed CT pore',      color: '#334155', hex: 0x334155 },
-    2:  { label: 'ASD Polymer',         color: '#9333EA', hex: 0x9333EA },
-    3:  { label: 'Insoluble Filler',    color: '#64748B', hex: 0x64748B },
-    4:  { label: 'Soluble Filler',      color: '#0EA5E9', hex: 0x0EA5E9 },
-    5:  { label: 'Superdisintegrant',   color: '#F97316', hex: 0xF97316 },
-    6:  { label: 'Kosmotropic Salt',    color: '#10B981', hex: 0x10B981 },
-    7:  { label: 'Effervescent Salt',   color: '#14B8A6', hex: 0x14B8A6 },
-    8:  { label: 'Chaotropic Salt',     color: '#EC4899', hex: 0xEC4899 },
-    9:  { label: 'Lubricant',           color: '#EAB308', hex: 0xEAB308 },
-    10: { label: 'Homogeneous Blend',   color: '#7C3AED', hex: 0x7C3AED },
+    0:  { label: 'Open CT pore',        color: '#06B6D4', hex: 0x06B6D4 },
+    1:  { label: 'Closed CT pore',      color: '#F59E0B', hex: 0xF59E0B },
+    2:  { label: 'ASD Polymer (res.)',  color: '#9333EA', hex: 0x9333EA },
+    3:  { label: 'Insol. Filler (res.)',color: '#64748B', hex: 0x64748B },
+    4:  { label: 'Sol. Filler (res.)',  color: '#0EA5E9', hex: 0x0EA5E9 },
+    5:  { label: 'Disintegrant (res.)', color: '#F97316', hex: 0xF97316 },
+    6:  { label: 'Kosmo. Salt (res.)',  color: '#10B981', hex: 0x10B981 },
+    7:  { label: 'Efferv. Salt (res.)', color: '#14B8A6', hex: 0x14B8A6 },
+    8:  { label: 'Chao. Salt (res.)',   color: '#EC4899', hex: 0xEC4899 },
+    9:  { label: 'Lubricant (res.)',    color: '#EAB308', hex: 0xEAB308 },
+    10: { label: 'Sub-voxel PSD blend', color: '#8B5CF6', hex: 0x8B5CF6 },
+  };
+
+  // Raw CT label codes (1=solid, 2=open pore, 3=closed pore)
+  const CT_LABEL_INFO = {
+    1: { label: 'CT Solid matrix',    color: '#94A3B8', hex: 0x94A3B8 },
+    2: { label: 'CT Open pore',       color: '#06B6D4', hex: 0x06B6D4 },
+    3: { label: 'CT Closed pore',     color: '#F59E0B', hex: 0xF59E0B },
   };
 
   // Dynamic CA voxel states from engine.py
@@ -38,7 +45,7 @@
     2: { label: 'Wetted solid',       color: '#06B6D4', hex: 0x06B6D4 },
     3: { label: 'Polymer gel',        color: '#A855F7', hex: 0xA855F7 },
     4: { label: 'Swelling disint.',   color: '#F97316', hex: 0xF97316 },
-    5: { label: 'Open pore',          color: '#1E3A5F', hex: 0x1E3A5F },
+    5: { label: 'Open pore',          color: '#0EA5E9', hex: 0x0EA5E9 },
     6: { label: 'Gel-blocked pore',   color: '#C026D3', hex: 0xC026D3 },
     7: { label: 'Detached fragment',  color: '#60A5FA', hex: 0x60A5FA },
   };
@@ -48,7 +55,7 @@
     schema: null,
     paramMap: {},
     activeTab: 'setup1',
-    sourceKey: 'exemplar_scan_a', // exemplar id or 'run:<id>'
+    sourceKey: 'exemplar_scan_a',
     exemplarId: 'exemplar_scan_a',
     runId: null,
     structure: null,
@@ -58,20 +65,25 @@
     medium: null,
     endpoint: { mode: 'fragment_mm', max_fragment_mm: 2.0, detached_pct: 90.0 },
     params: {},
-    selectedCompKey: null, // component id or '_tablet_medium'
+    selectedCompKey: null,
     openInfoKeys: new Set(),
     result: null,
+    ctPreview: null,
     stale: false,
     running: false,
     pinned: [],
     lastCalibration: null,
-    // 3D Stage
-    stageMode: 'states', // 'states' | 'phases'
-    cutaway: true,
+    // Tab 1 preview state (full voxelized CT tablet by default!)
+    pvTab: 'ct3d',      // 'ct3d' | 'blend2d'
+    ct3dColor: 'ct',    // 'ct' | 'phases'
+    ct3dSlice: 'full',  // 'full' | 'cutaway' | 'slice'
+    // Tab 3 3D Stage (full voxelized CT tablet by default!)
+    stageMode: 'states', // 'states' | 'ct' | 'phases'
+    stageSlice: 'full',  // 'full' | 'cutaway' | 'slice'
     playing: false,
     tFrac: 0.25,
-    // 2D blend cache for hover probe
     blendGrid: null,
+    psdModalIdx: -1,
   };
 
   // ── Utilities ───────────────────────────────────────────────────────────
@@ -120,36 +132,89 @@
     };
   }
 
+  function erfApprox(x) {
+    const sign = x >= 0 ? 1 : -1;
+    const a = Math.abs(x);
+    const t = 1 / (1 + 0.3275911 * a);
+    const y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-a * a);
+    return sign * y;
+  }
+  function normCdf(z) {
+    return 0.5 * (1 + erfApprox(z / Math.SQRT2));
+  }
+
+  // Analytical volume PSD split (matches parameters.py psd_volume_distribution)
+  function evalPsdSplit(row, dx) {
+    const cutoff = Math.max(1, dx * 1.4);
+    const bins = Array.isArray(row.psd_bins) && row.psd_bins.length >= 2 ? row.psd_bins : null;
+    if (bins) {
+      let fRes = 0;
+      let tot = 0;
+      for (const b of bins) {
+        const w = Number(b.vol_frac ?? b.vol_pct ?? 0);
+        tot += w;
+        if (Number(b.d_um) >= cutoff) fRes += w;
+      }
+      fRes = tot > 0 ? Math.max(0, Math.min(1, fRes / tot)) : 0;
+      return {
+        source: 'empirical_psd',
+        d10: Number(row.d10_um) || 10,
+        d50: Number(row.d50_um) || 50,
+        d90: Number(row.d90_um) || 120,
+        cutoff,
+        fRes,
+        fSub: 1 - fRes,
+      };
+    }
+    const d50 = Math.max(1, Number(row.d50_um) || 65);
+    const d10 = Math.max(0.5, Math.min(Number(row.d10_um) || d50 * 0.45, d50 * 0.95));
+    const d90 = Math.max(d50 * 1.05, Number(row.d90_um) || d50 * 2.0);
+    const z90 = 1.2815515655;
+    const mu = Math.log(d50);
+    const sigLo = Math.max(0.05, Math.log(d50 / d10) / z90);
+    const sigHi = Math.max(0.05, Math.log(d90 / d50) / z90);
+    const sigAtC = cutoff <= d50 ? sigLo : sigHi;
+    const fSub = Math.max(0, Math.min(1, normCdf((Math.log(cutoff) - mu) / sigAtC)));
+    return {
+      source: 'd10_d50_d90_lognormal',
+      d10, d50, d90, cutoff,
+      fRes: 1 - fSub,
+      fSub,
+      sigLo, sigHi, mu,
+    };
+  }
+
   function computeVolumeFractions(rows) {
     const valid = rows.filter((r) => Number(r.weight_pct) > 0);
     const totalW = valid.reduce((a, r) => a + Number(r.weight_pct), 0) || 1;
     const rawV = valid.map((r) => (Number(r.weight_pct) / totalW) / Math.max(Number(r.true_density_g_cm3) || 1.3, 0.2));
     const sumV = rawV.reduce((a, x) => a + x, 0) || 1;
     return valid.map((r, i) => {
-      const d10 = Number(r.d10_um) || 0;
-      const d50 = Number(r.d50_um) || 50;
-      const d90 = Number(r.d90_um) || 0;
+      const psd = evalPsdSplit(r, state.simVoxelUm);
       let asymWarn = null;
-      if (d10 > 0 && d50 > d10 && d90 > d50) {
-        const ratio = (Math.log(d90) - Math.log(d50)) / (Math.log(d50) - Math.log(d10));
+      if (psd.source !== 'empirical_psd' && psd.d10 > 0 && psd.d50 > psd.d10 && psd.d90 > psd.d50) {
+        const ratio = (Math.log(psd.d90) - Math.log(psd.d50)) / (Math.log(psd.d50) - Math.log(psd.d10));
         if (ratio < 0.7 || ratio > 1.45) {
-          asymWarn = `${r.name}: PSD log-asymmetry ratio ${ratio.toFixed(2)} (bimodal/skewed).`;
+          asymWarn = `${r.name}: PSD log-asymmetry ${ratio.toFixed(2)} — consider uploading actual PSD CSV.`;
         }
       }
-      const dRatio = d50 / Math.max(state.simVoxelUm, 1);
+      const vf = rawV[i] / sumV;
       return {
         ...r,
         weight_pct_norm: 100 * (Number(r.weight_pct) / totalW),
-        volume_fraction: rawV[i] / sumV,
-        volume_pct: 100 * (rawV[i] / sumV),
-        d50_to_voxel: dRatio,
-        voxel_regime: dRatio >= 1.4 ? 'resolved_domain' : 'subvoxel_blend',
+        volume_fraction: vf,
+        volume_pct: 100 * vf,
+        psd,
+        f_resolved: psd.fRes,
+        f_subvoxel: psd.fSub,
+        phi_resolved: vf * psd.fRes,
+        phi_subvoxel: vf * psd.fSub,
         asymWarn,
       };
     });
   }
 
-  // ── Theme toggle (matches tabpore) ──────────────────────────────────────
+  // ── Theme toggle ────────────────────────────────────────────────────────
   function initTheme() {
     const btns = document.querySelectorAll('[data-theme-toggle]');
     const sync = () => {
@@ -178,13 +243,14 @@
       if (p) p.hidden = id !== tabId;
     });
     if (tabId === 'setup1') {
-      renderBlend2D();
+      resizeViewer(glPreview);
+      if (state.pvTab === 'blend2d') renderBlend2D();
     } else if (tabId === 'setup2') {
       renderSetup2();
     } else if (tabId === 'results') {
-      resize3D();
+      resizeViewer(glMain);
       if (state.result) {
-        update3DFrame();
+        updateMain3DFrame();
         renderKinetics();
       }
     } else if (tabId === 'compare') {
@@ -225,6 +291,7 @@
     syncHeaderControls();
     renderSetup1();
     renderSetup2();
+    scheduleCtPreview();
     if (autoRun) runSimulation(false);
   }
 
@@ -242,36 +309,39 @@
     });
   }
 
-  // ── TAB 1: Formulation & Voxel Blend ────────────────────────────────────
+  // ── TAB 1: Formulation, Volume PSD & Full CT Tablet Preview ─────────────
   function renderSetup1() {
     renderCtSourceCards();
     renderCtMetricsStrip();
     renderFormulationTable();
-    renderBlend2D();
+    if (state.pvTab === 'blend2d') renderBlend2D();
     updateRunSummaryText();
   }
 
   function renderCtSourceCards() {
     const wrap = $('ct-source-cards');
     const items = [];
+    // Real tabpore micro-CT runs appear FIRST as primary prediction basis!
+    for (const r of (state.schema.ct_runs || [])) {
+      const s = r.structure;
+      items.push({
+        key: 'run:' + r.id,
+        title: `Micro-CT · ${r.sample}`,
+        badge: r.has_real_ct_volume ? 'Real 3D CT' : 'CT Summary',
+        sub: `ε_open ${s.open_porosity_pct}% · R_e ${s.effective_radius_um} µm · voxel ${s.voxel_size_um} µm`,
+        note: r.has_real_ct_volume
+          ? 'Segmented full 3D tablet directly from tabpore micro-CT scan'
+          : 'Porosity & pore network extracted from completed tabpore run',
+      });
+    }
     for (const ex of state.schema.exemplars) {
       const s = ex.structure;
       items.push({
         key: ex.id,
         title: ex.short_name,
-        badge: `${ex.formulation.length} comp`,
+        badge: `Benchmark · ${ex.formulation.length} comp`,
         sub: `ε_open ${s.open_porosity_pct}% · R_e ${s.effective_radius_um} µm · σ_t ${s.dry_tensile_mpa} MPa`,
         note: ex.process,
-      });
-    }
-    for (const r of (state.schema.ct_runs || [])) {
-      const s = r.structure;
-      items.push({
-        key: 'run:' + r.id,
-        title: `Workspace CT · ${r.sample}`,
-        badge: 'Live CT',
-        sub: `ε_open ${s.open_porosity_pct}% · R_e ${s.effective_radius_um} µm · voxel ${s.voxel_size_um} µm`,
-        note: 'Real tabpore micro-CT segmentation labels.npy',
       });
     }
     wrap.innerHTML = items.map((it) => `
@@ -298,7 +368,7 @@
       <span>Throat R_e: <b>${s.effective_radius_um} µm</b></span>
       <span>Tortuosity τ: <b>${s.tortuosity}</b></span>
       <span>Dry σ_t: <b>${state.params.dry_tensile_mpa?.toFixed(2)} MPa</b></span>
-      <span>Sim Δx: <b>${state.simVoxelUm} µm</b></span>
+      <span>Sim Δx: <b>${state.simVoxelUm} µm</b> (cutoff ${(state.simVoxelUm * 1.4).toFixed(0)} µm)</span>
     `;
   }
 
@@ -316,15 +386,18 @@
       const c = vMap.get(row.id);
       const rm = ROLE_META[row.role] || ROLE_META.filler_insoluble;
       const vPct = c ? c.volume_pct.toFixed(1) : '0.0';
-      const ratio = c ? c.d50_to_voxel : (Number(row.d50_um) || 50) / state.simVoxelUm;
-      const isRes = ratio >= 1.4;
-      const chip = isRes
-        ? `<span class="vreg-chip res" title="D50 ≥ 1.4·Δx: seeded as homogeneous multi-voxel particle domains">Resolved · ${ratio.toFixed(1)}×</span>`
-        : `<span class="vreg-chip sub" title="D50 < 1.4·Δx: homogenized inside every solid voxel">Sub-voxel · ${ratio.toFixed(1)}×</span>`;
+      const psd = c ? c.psd : evalPsdSplit(row, state.simVoxelUm);
+      const resPct = Math.round(psd.fRes * 100);
+      const isEmp = psd.source === 'empirical_psd';
+      const cls = resPct >= 85 ? 'res' : resPct <= 10 ? 'sub' : 'mix';
+      const chipTxt = isEmp
+        ? `Emp · ${resPct}% res`
+        : (resPct >= 95 ? `${resPct}% res` : resPct <= 5 ? `${100 - resPct}% sub` : `${resPct}% res · ${100 - resPct}% sub`);
+      const chipTip = `Volume PSD at Δx=${state.simVoxelUm} µm (cutoff ${psd.cutoff.toFixed(0)} µm): ${resPct}% resolved polydisperse domains, ${100 - resPct}% sub-voxel homogeneous blend`;
       return `
         <tr data-idx="${idx}">
           <td>
-            <div style="display:flex;align-items:center;gap:6px">
+            <div style="display:flex;align-items:center;gap:5px">
               <span class="dot" style="background:${rm.color}"></span>
               <input type="text" data-f="name" value="${esc(row.name)}">
             </div>
@@ -335,17 +408,19 @@
           <td><input type="number" data-f="weight_pct" min="0" max="100" step="0.5" value="${row.weight_pct}"></td>
           <td><input type="number" data-f="true_density_g_cm3" min="0.5" max="3.5" step="0.01" value="${row.true_density_g_cm3}"></td>
           <td class="mono" style="text-align:right;font-weight:600">${vPct}%</td>
-          <td><input type="number" data-f="d50_um" min="2" max="500" step="1" value="${row.d50_um}"></td>
-          <td>${chip}</td>
+          <td><input type="number" data-f="d10_um" min="0.5" max="400" step="1" value="${row.d10_um ?? 20}" ${isEmp ? 'disabled title="Derived from uploaded empirical PSD"' : ''}></td>
+          <td><input type="number" data-f="d50_um" min="1" max="500" step="1" value="${row.d50_um ?? 60}" ${isEmp ? 'disabled title="Derived from uploaded empirical PSD"' : ''}></td>
+          <td><input type="number" data-f="d90_um" min="2" max="1000" step="1" value="${row.d90_um ?? 140}" ${isEmp ? 'disabled title="Derived from uploaded empirical PSD"' : ''}></td>
+          <td><span class="vreg-chip ${cls}" title="${esc(chipTip)}">${chipTxt}</span></td>
           <td style="text-align:right;white-space:nowrap">
-            <button type="button" class="btn ghost sm" data-tune="${esc(row.id)}" title="Click to customize parameters for this component">Tune →</button>
+            <button type="button" class="btn ghost sm" data-psd="${idx}" title="Inspect volume PSD curve or upload measured CSV">PSD</button>
+            <button type="button" class="btn ghost sm" data-tune="${esc(row.id)}" title="Customize physics parameters for this component">Tune →</button>
             <button type="button" class="btn ghost sm" data-del="${idx}" title="Remove component" ${state.formulation.length <= 1 ? 'disabled' : ''}>×</button>
           </td>
         </tr>
       `;
     }).join('');
 
-    // Wire table inputs
     tbody.querySelectorAll('input, select').forEach((inp) => {
       inp.addEventListener('change', () => {
         const tr = inp.closest('tr');
@@ -354,12 +429,16 @@
         state.formulation[idx][f] = inp.type === 'number' ? Number(inp.value) : inp.value;
         state.stale = true;
         renderFormulationTable();
-        renderBlend2D();
+        if (state.pvTab === 'blend2d') renderBlend2D();
+        scheduleCtPreview();
         updateRunSummaryText();
       });
     });
 
-    // Wire Tune -> buttons (jumps directly to Step 2 with this component selected!)
+    tbody.querySelectorAll('[data-psd]').forEach((btn) => {
+      btn.addEventListener('click', () => openPsdDialog(Number(btn.dataset.psd)));
+    });
+
     tbody.querySelectorAll('[data-tune]').forEach((btn) => {
       btn.addEventListener('click', () => {
         state.selectedCompKey = btn.dataset.tune;
@@ -367,7 +446,6 @@
       });
     });
 
-    // Wire Delete buttons
     tbody.querySelectorAll('[data-del]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const idx = Number(btn.dataset.del);
@@ -378,14 +456,17 @@
         }
         state.stale = true;
         renderFormulationTable();
-        renderBlend2D();
+        if (state.pvTab === 'blend2d') renderBlend2D();
+        scheduleCtPreview();
         updateRunSummaryText();
       });
     });
 
-    // Summary bars & percolation check
+    // Summary bars, total PSD split & percolation check
     const rawSum = state.formulation.reduce((a, r) => a + (Number(r.weight_pct) || 0), 0);
-    $('form-wt-sum').textContent = `Total: ${rawSum.toFixed(1)}% w/w${Math.abs(rawSum - 100) > 0.2 ? ' (auto-normalized)' : ''}`;
+    const totResPct = conv.reduce((a, c) => a + c.phi_resolved * 100, 0);
+    const totSubPct = Math.max(0, 100 - totResPct);
+    $('form-wt-sum').textContent = `Total: ${rawSum.toFixed(1)}% w/w · Solid PSD split: ${totResPct.toFixed(0)}% resolved / ${totSubPct.toFixed(0)}% sub-voxel`;
 
     const phiAsd = conv.filter((c) => c.role === 'asd_polymer').reduce((a, c) => a + c.volume_fraction, 0);
     const pc = state.schema.percolation_refs.site_sc_6.value;
@@ -405,25 +486,109 @@
 
     $('setup1-perc-note').textContent =
       `3D site percolation reference p_c = ${(pc * 100).toFixed(2)}% (simple cubic 6-connected). ` +
-      `Low-density ASD polymers occupy more true solid volume than weight % alone suggests.`;
+      `Each component's D10/D50/D90 (or empirical CSV) volume PSD determines how much forms polydisperse resolved domains vs. fine sub-voxel blend.`;
 
     const warns = conv.map((c) => c.asymWarn).filter(Boolean);
     $('setup1-psd-warns').innerHTML = warns.length ? warns.map((w) => `⚠ ${esc(w)}`).join('<br>') : '';
+
+    // Update blend summary text on Tab 1 right card
+    let modeLabel = 'PSD Polydisperse + Sub-voxel';
+    if (totResPct <= 10) modeLabel = 'Homogenized effective medium';
+    else if (totSubPct <= 10) modeLabel = 'PSD Particle-resolved';
+    $('blend-mode-badge').textContent = modeLabel;
+    $('blend-explain').textContent =
+      `At Δx = ${state.simVoxelUm} µm (cutoff ${(state.simVoxelUm * 1.4).toFixed(0)} µm), ` +
+      `${totResPct.toFixed(0)}% of solid tablet volume is placed as polydisperse particle domains sampled from each component's volume PSD tail, ` +
+      `while ${totSubPct.toFixed(0)}% (fines < ${(state.simVoxelUm * 1.4).toFixed(0)} µm) forms the homogeneous sub-voxel effective medium.`;
   }
 
-  // ── 2D Voxel-Scale Homogeneous Blend Visualizer ─────────────────────────
+  // ── Volume PSD Viewer & Empirical Upload Modal ──────────────────────────
+  function openPsdDialog(idx) {
+    state.psdModalIdx = idx;
+    const row = state.formulation[idx];
+    if (!row) return;
+    $('psd-dlg-title').textContent = `Volume PSD · ${row.name}`;
+    const existing = Array.isArray(row.psd_bins) && row.psd_bins.length >= 2
+      ? row.psd_bins.map((b) => `${b.d_um}, ${b.vol_pct ?? (b.vol_frac * 100).toFixed(2)}`).join('\n')
+      : '';
+    $('psd-text').value = existing;
+    renderPsdChart(row);
+    $('psd-dlg').showModal();
+  }
+
+  function renderPsdChart(row) {
+    const svg = $('psd-svg');
+    const psd = evalPsdSplit(row, state.simVoxelUm);
+    const isEmp = psd.source === 'empirical_psd';
+    $('psd-dlg-badge').textContent = isEmp ? `Empirical PSD (${row.psd_bins.length} bins)` : 'Split log-normal (D10/D50/D90)';
+    $('psd-dlg-meta').textContent =
+      `D10 = ${psd.d10} µm · D50 = ${psd.d50} µm · D90 = ${psd.d90} µm · Cutoff 1.4·Δx = ${psd.cutoff.toFixed(0)} µm ` +
+      `→ ${(psd.fRes * 100).toFixed(1)}% resolved / ${(psd.fSub * 100).toFixed(1)}% sub-voxel`;
+
+    const W = 600, H = 185, pad = { l: 38, r: 16, t: 14, b: 28 };
+    const pw = W - pad.l - pad.r, ph = H - pad.t - pad.b;
+    const dMin = Math.max(1, Math.min(psd.d10 * 0.25, psd.cutoff * 0.4, 2));
+    const dMax = Math.max(psd.d90 * 2.4, psd.cutoff * 2.5, 400);
+    const lnMin = Math.log(dMin), lnMax = Math.log(dMax);
+    const xOf = (d) => pad.l + ((Math.log(Math.max(dMin, Math.min(dMax, d))) - lnMin) / (lnMax - lnMin)) * pw;
+
+    const isDark = document.documentElement.classList.contains('dark');
+    const gridCol = isDark ? '#1E293B' : '#E2E8F0';
+    const txtCol = isDark ? '#94A3B8' : '#64748B';
+
+    // Build log-spaced density bars
+    let bars = [];
+    if (isEmp) {
+      const mx = Math.max(...row.psd_bins.map((b) => Number(b.vol_pct ?? b.vol_frac * 100) || 0), 1e-6);
+      bars = row.psd_bins.map((b) => ({
+        d: Number(b.d_um),
+        yNorm: (Number(b.vol_pct ?? b.vol_frac * 100) || 0) / mx,
+      }));
+    } else {
+      const N = 48;
+      const pts = [];
+      for (let i = 0; i < N; i++) {
+        const lnD = lnMin + ((lnMax - lnMin) * (i + 0.5)) / N;
+        const d = Math.exp(lnD);
+        const sig = d <= psd.d50 ? psd.sigLo : psd.sigHi;
+        const dens = Math.exp(-0.5 * ((lnD - psd.mu) / sig) ** 2) / sig;
+        pts.push({ d, dens });
+      }
+      const mx = Math.max(...pts.map((p) => p.dens), 1e-9);
+      bars = pts.map((p) => ({ d: p.d, yNorm: p.dens / mx }));
+    }
+
+    let html = `<line x1="${pad.l}" y1="${pad.t + ph}" x2="${W - pad.r}" y2="${pad.t + ph}" stroke="${gridCol}" stroke-width="1"/>`;
+    const bw = Math.max(4, Math.min(18, pw / Math.max(bars.length, 10) - 1.5));
+    for (const b of bars) {
+      const x = xOf(b.d) - bw * 0.5;
+      const h = Math.max(1, b.yNorm * (ph - 8));
+      const col = b.d >= psd.cutoff ? '#0284C7' : '#9333EA';
+      html += `<rect x="${x.toFixed(1)}" y="${(pad.t + ph - h).toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" fill="${col}" opacity="0.82" rx="1.5"/>`;
+    }
+
+    // X-axis log ticks
+    for (const tk of [2, 5, 10, 25, 50, 100, 250, 500]) {
+      if (tk < dMin || tk > dMax) continue;
+      const tx = xOf(tk);
+      html += `<line x1="${tx.toFixed(1)}" y1="${pad.t + ph}" x2="${tx.toFixed(1)}" y2="${pad.t + ph + 4}" stroke="${txtCol}"/>`;
+      html += `<text x="${tx.toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="10" fill="${txtCol}" font-family="ui-monospace,monospace">${tk}µm</text>`;
+    }
+
+    // Cutoff line at 1.4 * dx
+    const cx = xOf(psd.cutoff);
+    html += `<line x1="${cx.toFixed(1)}" y1="${pad.t}" x2="${cx.toFixed(1)}" y2="${pad.t + ph}" stroke="#EF4444" stroke-width="1.8" stroke-dasharray="4,3"/>`;
+    html += `<text x="${Math.min(W - 85, cx + 5).toFixed(1)}" y="${pad.t + 11}" font-size="10" font-weight="600" fill="#EF4444" font-family="ui-monospace,monospace">1.4·Δx = ${psd.cutoff.toFixed(0)} µm</text>`;
+    svg.innerHTML = html;
+  }
+
+  // ── 2D Polydisperse Voxel-Scale Blend Probe (Tab 1 secondary tab) ───────
   function renderBlend2D() {
     const cv = $('blend-2d');
     if (!cv) return;
     const ctx = cv.getContext('2d');
-    const W = cv.width;
-    const H = cv.height;
-
+    const W = cv.width, H = cv.height;
     const conv = computeVolumeFractions(state.formulation);
-    const resolved = conv.filter((c) => c.voxel_regime === 'resolved_domain');
-    const subvoxel = conv.filter((c) => c.voxel_regime === 'subvoxel_blend');
-
-    // Physical 1.2 mm × 1.2 mm ROI quantized to simVoxelUm
     const nCells = state.simVoxelUm <= 12 ? 48 : state.simVoxelUm <= 30 ? 32 : state.simVoxelUm <= 60 ? 20 : 12;
     const cellPx = W / nCells;
 
@@ -431,7 +596,6 @@
     const poreFrac = Math.min(0.55, Math.max(0.03, ((s.open_porosity_pct || 18) + (s.closed_porosity_pct || 4)) / 100));
     const rng = mulberry32(state.seed * 7919 + nCells * 31);
 
-    // Smooth 2D scalar field for realistic CT pores
     const raw = new Float32Array(nCells * nCells);
     for (let i = 0; i < raw.length; i++) raw[i] = rng();
     const smooth = (src, passes) => {
@@ -444,10 +608,7 @@
             for (let dy = -1; dy <= 1; dy++) {
               for (let dx = -1; dx <= 1; dx++) {
                 const yy = y + dy, xx = x + dx;
-                if (yy >= 0 && yy < nCells && xx >= 0 && xx < nCells) {
-                  sum += cur[yy * nCells + xx];
-                  cnt++;
-                }
+                if (yy >= 0 && yy < nCells && xx >= 0 && xx < nCells) { sum += cur[yy * nCells + xx]; cnt++; }
               }
             }
             nxt[y * nCells + x] = sum / cnt;
@@ -462,116 +623,85 @@
     const sortedP = Array.from(poreField).sort((a, b) => a - b);
     const pThr = sortedP[Math.floor(sortedP.length * poreFrac)] ?? 0.2;
 
+    const cellType = new Int16Array(nCells * nCells); // -1 = pore, -2 = sub-voxel blend, >=0 = comp index
     const solidIdx = [];
-    const cellType = new Int16Array(nCells * nCells); // -1 = pore, -2 = homogenized blend, >=0 = resolved index
     for (let i = 0; i < nCells * nCells; i++) {
-      if (poreField[i] <= pThr) {
-        cellType[i] = -1;
-      } else {
-        solidIdx.push(i);
-        cellType[i] = -2;
-      }
+      if (poreField[i] <= pThr) cellType[i] = -1;
+      else { cellType[i] = -2; solidIdx.push(i); }
     }
 
-    if (resolved.length > 0 && solidIdx.length > 0) {
-      if (resolved.length === 1) {
-        for (const i of solidIdx) cellType[i] = 0;
-      } else {
-        const resV = resolved.reduce((a, c) => a + c.volume_fraction, 0) || 1;
-        const fields = resolved.map((c) => {
-          const r2 = new Float32Array(nCells * nCells);
-          for (let i = 0; i < r2.length; i++) r2[i] = rng();
-          const passes = c.d50_to_voxel >= 3 ? 2 : 1;
-          return smooth(r2, passes);
-        });
-        const targets = resolved.map((c) => Math.round(solidIdx.length * (c.volume_fraction / resV)));
-        targets[0] += solidIdx.length - targets.reduce((a, b) => a + b, 0);
-        const order = resolved.map((_, i) => i).sort((a, b) => targets[a] - targets[b]);
-        const free = new Set(solidIdx);
-        for (const ci of order) {
-          const need = Math.max(0, targets[ci]);
-          const cands = Array.from(free).sort((a, b) => fields[ci][b] - fields[ci][a]);
-          for (let k = 0; k < Math.min(need, cands.length); k++) {
-            cellType[cands[k]] = ci;
-            free.delete(cands[k]);
+    // Place polydisperse circles per component proportional to phi_resolved = phi * f_resolved
+    const activeRes = conv.map((c, i) => ({ ...c, origIdx: i })).filter((c) => c.phi_resolved > 0.005);
+    activeRes.sort((a, b) => a.phi_resolved - b.phi_resolved);
+    for (const c of activeRes) {
+      const target = Math.round(solidIdx.length * c.phi_resolved);
+      let placed = 0;
+      const maxR = Math.max(1.0, Math.min(nCells * 0.14, (c.psd.d90 / state.simVoxelUm) * 0.5));
+      const minR = Math.max(0.65, (c.psd.cutoff / state.simVoxelUm) * 0.45);
+      for (let tries = 0; tries < Math.max(80, target * 3) && placed < target; tries++) {
+        const pick = solidIdx[Math.floor(rng() * solidIdx.length)];
+        if (cellType[pick] !== -2) continue;
+        const cy = Math.floor(pick / nCells), cx = pick % nCells;
+        const rad = minR + rng() * (maxR - minR);
+        const ri = Math.ceil(rad);
+        for (let dy = -ri; dy <= ri; dy++) {
+          for (let dx = -ri; dx <= ri; dx++) {
+            const yy = cy + dy, xx = cx + dx;
+            if (yy < 0 || yy >= nCells || xx < 0 || xx >= nCells) continue;
+            if (dx * dx + dy * dy <= rad * rad + 0.2) {
+              const k = yy * nCells + xx;
+              if (cellType[k] === -2 && placed < target) {
+                cellType[k] = c.origIdx;
+                placed++;
+              }
+            }
           }
         }
       }
     }
 
-    // Compute homogenized RGB blend color for sub-voxel effective medium
+    // Sub-voxel blend RGB weighted by phi_subvoxel
+    const subSum = conv.reduce((a, c) => a + c.phi_subvoxel, 0) || 1;
     let br = 0, bg = 0, bb = 0;
     for (const c of conv) {
+      const w = c.phi_subvoxel / subSum;
       const hex = (ROLE_META[c.role] || ROLE_META.filler_insoluble).hex;
-      br += ((hex >> 16) & 255) * c.volume_fraction;
-      bg += ((hex >> 8) & 255) * c.volume_fraction;
-      bb += (hex & 255) * c.volume_fraction;
+      br += ((hex >> 16) & 255) * w;
+      bg += ((hex >> 8) & 255) * w;
+      bb += (hex & 255) * w;
     }
     const homogColor = `rgb(${Math.round(br)}, ${Math.round(bg)}, ${Math.round(bb)})`;
 
-    // Paint canvas
     ctx.fillStyle = '#0B1320';
     ctx.fillRect(0, 0, W, H);
     for (let y = 0; y < nCells; y++) {
       for (let x = 0; x < nCells; x++) {
         const t = cellType[y * nCells + x];
-        if (t === -1) {
-          ctx.fillStyle = '#0F1E33'; // CT open/closed pore
-        } else if (t === -2) {
-          ctx.fillStyle = homogColor;
-        } else {
-          const comp = resolved[t];
-          ctx.fillStyle = (ROLE_META[comp.role] || ROLE_META.filler_insoluble).color;
-        }
+        if (t === -1) ctx.fillStyle = '#0F1E33';
+        else if (t === -2) ctx.fillStyle = homogColor;
+        else ctx.fillStyle = (ROLE_META[conv[t].role] || ROLE_META.filler_insoluble).color;
         ctx.fillRect(x * cellPx, y * cellPx, cellPx - (nCells <= 24 ? 1 : 0.4), cellPx - (nCells <= 24 ? 1 : 0.4));
-
-        // If hybrid (resolved domain + sub-voxel additives), draw subtle stipple dot showing homogeneous sub-voxel phase inside every solid voxel
-        if (t >= 0 && subvoxel.length > 0 && cellPx >= 8) {
-          ctx.fillStyle = 'rgba(255,255,255,0.28)';
-          ctx.fillRect(x * cellPx + cellPx * 0.35, y * cellPx + cellPx * 0.35, Math.max(2, cellPx * 0.22), Math.max(2, cellPx * 0.22));
-        }
       }
     }
 
-    // Scale bar (200 µm)
     const barPx = (200 / (nCells * state.simVoxelUm)) * W;
     ctx.fillStyle = 'rgba(9,15,23,0.82)';
-    ctx.fillRect(10, H - 28, Math.max(76, barPx + 18), 20);
+    ctx.fillRect(10, H - 28, Math.max(82, barPx + 18), 20);
     ctx.fillStyle = '#F8FAFC';
     ctx.fillRect(18, H - 15, Math.min(barPx, W - 40), 3);
     ctx.font = '600 10px ui-monospace, SFMono-Regular, monospace';
     ctx.fillText(`200 µm (Δx=${state.simVoxelUm} µm)`, 18, H - 18);
 
-    // Update badge, legend & explanation
-    let modeLabel = 'Particle-resolved';
-    let explain = '';
-    if (resolved.length === 0) {
-      modeLabel = 'Homogenized effective medium';
-      explain = `At Δx = ${state.simVoxelUm} µm, every component has D50 < 1.4·Δx. Each solid CT voxel carries the exact homogeneous volume-fraction blend (${conv.map((c) => `${c.name.split(' ')[0]} ${c.volume_pct.toFixed(1)}%`).join(' · ')}).`;
-    } else if (subvoxel.length > 0) {
-      modeLabel = 'Hybrid resolved + sub-voxel';
-      explain = `At Δx = ${state.simVoxelUm} µm, larger particles (${resolved.map((c) => c.name.split(' ')[0]).join(', ')}) form discrete homogeneous domains while fine excipients (${subvoxel.map((c) => c.name.split(' ')[0]).join(', ')}) are homogenized inside every solid voxel (stipple).`;
-    } else {
-      modeLabel = 'Particle-resolved homogeneous';
-      explain = `At Δx = ${state.simVoxelUm} µm, all components satisfy D50 ≥ 1.4·Δx and are seeded homogeneously across micro-CT solid voxels matching exact true volume fractions.`;
-    }
-    $('blend-mode-badge').textContent = modeLabel;
-    $('blend-explain').textContent = explain;
-
     const legItems = [`<span><i style="background:#0F1E33;border:1px solid #334155"></i>CT Pore</span>`];
-    if (resolved.length === 0) {
-      legItems.push(`<span><i style="background:${homogColor}"></i>Homogenized solid voxel</span>`);
-    } else {
-      for (const c of resolved) {
-        legItems.push(`<span><i style="background:${(ROLE_META[c.role]||{}).color||'#64748B'}"></i>${esc(c.name.split(' ')[0])} (${c.volume_pct.toFixed(0)}% v)</span>`);
-      }
-      if (subvoxel.length > 0) {
-        legItems.push(`<span><i style="background:rgba(148,163,184,0.6);border:1px dashed #fff"></i>Sub-voxel blend (${subvoxel.map((c) => c.name.split(' ')[0]).join('+')})</span>`);
-      }
+    for (const c of activeRes) {
+      legItems.push(`<span><i style="background:${(ROLE_META[c.role]||{}).color||'#64748B'}"></i>${esc(c.name.split(' ')[0])} (${(c.phi_resolved * 100).toFixed(0)}% res)</span>`);
+    }
+    const totSub = conv.reduce((a, c) => a + c.phi_subvoxel, 0);
+    if (totSub > 0.02) {
+      legItems.push(`<span><i style="background:${homogColor};border:1px dashed #fff"></i>Sub-voxel fines (${(totSub * 100).toFixed(0)}%)</span>`);
     }
     $('blend-legend').innerHTML = legItems.join('');
-
-    state.blendGrid = { nCells, cellType, resolved, subvoxel, conv };
+    state.blendGrid = { nCells, cellType, conv };
   }
 
   function initBlendHover() {
@@ -580,24 +710,221 @@
     cv.addEventListener('mousemove', (e) => {
       if (!state.blendGrid) return;
       const rect = cv.getBoundingClientRect();
-      const { nCells, cellType, resolved, subvoxel, conv } = state.blendGrid;
+      const { nCells, cellType, conv } = state.blendGrid;
       const x = Math.min(nCells - 1, Math.max(0, Math.floor(((e.clientX - rect.left) / rect.width) * nCells)));
       const y = Math.min(nCells - 1, Math.max(0, Math.floor(((e.clientY - rect.top) / rect.height) * nCells)));
       const t = cellType[y * nCells + x];
       const tip = $('blend-hover-tip');
       if (t === -1) {
-        tip.textContent = `Voxel (${x}, ${y}) · Δx = ${state.simVoxelUm} µm · Micro-CT pore (water ingress pathway)`;
+        tip.textContent = `Voxel (${x}, ${y}) · Δx = ${state.simVoxelUm} µm · Micro-CT pore (water ingress channel)`;
       } else if (t === -2) {
-        tip.textContent = `Voxel (${x}, ${y}) · Homogenized blend: ` +
-          conv.map((c) => `${c.name.split(' ')[0]} ${c.volume_pct.toFixed(1)}%v`).join(' · ');
+        const subSum = conv.reduce((a, c) => a + c.phi_subvoxel, 0) || 1;
+        tip.textContent = `Voxel (${x}, ${y}) · Sub-voxel PSD fines blend: ` +
+          conv.filter((c) => c.phi_subvoxel > 0.005).map((c) => `${c.name.split(' ')[0]} ${(100 * c.phi_subvoxel / subSum).toFixed(0)}%`).join(' · ');
       } else {
-        const comp = resolved[t];
-        const subTxt = subvoxel.length
-          ? ` + sub-voxel blend (${subvoxel.map((c) => `${c.name.split(' ')[0]} ${c.volume_pct.toFixed(1)}%v`).join(', ')})`
-          : '';
-        tip.textContent = `Voxel (${x}, ${y}) · Resolved ${comp.name} domain (D50=${comp.d50_um} µm)${subTxt}`;
+        const c = conv[t];
+        tip.textContent = `Voxel (${x}, ${y}) · Resolved ${c.name} particle (D10=${c.psd.d10}, D50=${c.psd.d50}, D90=${c.psd.d90} µm)`;
       }
     });
+  }
+
+  // ── Shared Three.js Full Voxelized CT Tablet Viewer Engine ──────────────
+  function makeViewerState(canvasId) {
+    return {
+      canvasId, inited: false, renderer: null, scene: null, camera: null, controls: null,
+      mesh: null, data: null, dummy: null, colorTmp: null,
+    };
+  }
+  const glPreview = makeViewerState('ct-preview-gl');
+  const glMain = makeViewerState('asd-gl');
+
+  function initViewer(v) {
+    if (v.inited || typeof THREE === 'undefined') return;
+    const canvas = $(v.canvasId);
+    if (!canvas) return;
+    v.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+    v.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    v.scene = new THREE.Scene();
+
+    v.camera = new THREE.PerspectiveCamera(36, 16 / 10, 0.1, 100);
+    v.camera.position.set(2.35, 1.95, 2.55);
+
+    v.controls = new THREE.OrbitControls(v.camera, canvas);
+    v.controls.enableDamping = true;
+    v.controls.dampingFactor = 0.08;
+    v.controls.minDistance = 1.1;
+    v.controls.maxDistance = 8.0;
+
+    v.scene.add(new THREE.AmbientLight(0xffffff, 0.72));
+    const dl1 = new THREE.DirectionalLight(0xffffff, 0.80);
+    dl1.position.set(3, 5, 4);
+    v.scene.add(dl1);
+    const dl2 = new THREE.DirectionalLight(0x93c5fd, 0.36);
+    dl2.position.set(-4, -2, -3);
+    v.scene.add(dl2);
+
+    v.dummy = new THREE.Object3D();
+    v.colorTmp = new THREE.Color();
+    v.inited = true;
+    resizeViewer(v);
+  }
+
+  function resizeViewer(v) {
+    if (!v.inited) return;
+    const wrap = $(v.canvasId)?.parentElement;
+    if (!wrap) return;
+    const w = wrap.clientWidth, h = wrap.clientHeight;
+    if (w < 10 || h < 10) return;
+    v.renderer.setSize(w, h, false);
+    v.camera.aspect = w / h;
+    v.camera.updateProjectionMatrix();
+  }
+
+  function buildViewerMesh(v, raw3d) {
+    initViewer(v);
+    if (!v.inited || !raw3d) return;
+    if (v.mesh) {
+      v.scene.remove(v.mesh);
+      v.mesh.geometry.dispose();
+      v.mesh.material.dispose();
+      v.mesh = null;
+    }
+    const coords = b64ToU8(raw3d.coords_b64);
+    const phases = b64ToU8(raw3d.phases_b64);
+    const ctLabels = raw3d.ct_labels_b64 ? b64ToU8(raw3d.ct_labels_b64) : null;
+    const frames = raw3d.frames ? raw3d.frames.map((f) => ({ t_s: f.t_s, states: b64ToU8(f.states_b64) })) : null;
+    const [nz, ny, nx] = raw3d.shape_zyx;
+    const n = raw3d.n_voxels;
+
+    const scaleXY = 2.0 / Math.max(nx, ny, 1);
+    const aspect = (state.structure?.thickness_mm || 3.5) / Math.max(state.structure?.diameter_mm || 10.0, 1.0);
+    const scaleZ = (2.0 * aspect) / Math.max(nz, 1);
+
+    v.data = { nz, ny, nx, n, coords, phases, ctLabels, frames, scaleXY, scaleZ };
+    const geo = new THREE.BoxGeometry(scaleXY * 0.96, scaleZ * 0.96, scaleXY * 0.96);
+    const mat = new THREE.MeshStandardMaterial({ roughness: 0.44, metalness: 0.04 });
+    v.mesh = new THREE.InstancedMesh(geo, mat, n);
+    v.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    v.scene.add(v.mesh);
+    resizeViewer(v);
+  }
+
+  function paintVoxelTablet(v, colorMode, sliceMode, frameStates, tFracForDrift) {
+    if (!v.inited || !v.mesh || !v.data) return;
+    const { nz, ny, nx, n, coords, phases, ctLabels, scaleXY, scaleZ } = v.data;
+    const cx = (nx - 1) * 0.5, cy = (ny - 1) * 0.5, cz = (nz - 1) * 0.5;
+    const midZ = Math.floor(nz * 0.5);
+
+    for (let i = 0; i < n; i++) {
+      const vz = coords[i * 3];
+      const vy = coords[i * 3 + 1];
+      const vx = coords[i * 3 + 2];
+
+      const px = (vx - cx) * scaleXY;
+      const py = (vz - cz) * scaleZ;
+      const pz = (vy - cy) * scaleXY;
+
+      const st = frameStates ? frameStates[i] : 1;
+      const ph = phases[i];
+      const ctl = ctLabels ? ctLabels[i] : (ph === 0 ? 2 : ph === 1 ? 3 : 1);
+
+      let hidden = false;
+      if (sliceMode === 'cutaway' && px > 0.01 && pz > 0.01) hidden = true;
+      if (sliceMode === 'slice' && Math.abs(vz - midZ) > 1) hidden = true;
+
+      // In Disintegration states or PSD Blend mode on Full/Cutaway, keep open pores recessed as real voids;
+      // in CT Pores mode, show open & closed pores explicitly in vivid cyan & amber!
+      if (!hidden && colorMode !== 'ct') {
+        if ((colorMode === 'states' && st === 5) || (colorMode === 'phases' && ph === 0)) {
+          hidden = true;
+        }
+      }
+
+      if (hidden) {
+        v.dummy.position.set(0, 0, 0);
+        v.dummy.scale.set(0.0001, 0.0001, 0.0001);
+      } else if (colorMode === 'states' && st === 7) {
+        const drift = 1.0 + 0.28 * Math.min(1, tFracForDrift * 1.3);
+        v.dummy.position.set(px * drift, py * drift - 0.10 * tFracForDrift, pz * drift);
+        v.dummy.scale.set(0.45, 0.45, 0.45);
+      } else {
+        v.dummy.position.set(px, py, pz);
+        v.dummy.scale.set(1, 1, 1);
+      }
+      v.dummy.updateMatrix();
+      v.mesh.setMatrixAt(i, v.dummy.matrix);
+
+      let hex = 0x94A3B8;
+      if (colorMode === 'ct') {
+        hex = CT_LABEL_INFO[ctl]?.hex ?? 0x94A3B8;
+      } else if (colorMode === 'phases') {
+        hex = PHASE_INFO[ph]?.hex ?? 0x8B5CF6;
+      } else {
+        hex = STATE_INFO[st]?.hex ?? 0x94A3B8;
+      }
+      v.colorTmp.setHex(hex);
+      v.mesh.setColorAt(i, v.colorTmp);
+    }
+
+    v.mesh.instanceMatrix.needsUpdate = true;
+    if (v.mesh.instanceColor) v.mesh.instanceColor.needsUpdate = true;
+  }
+
+  function legendHtmlFor(colorMode, vData) {
+    if (colorMode === 'ct') {
+      return [1, 2, 3].map((k) => `<span class="stage-chip"><i style="background:${CT_LABEL_INFO[k].color}"></i>${CT_LABEL_INFO[k].label}</span>`).join('');
+    }
+    if (colorMode === 'states') {
+      return [1, 2, 3, 4, 6, 7].map((k) => `<span class="stage-chip"><i style="background:${STATE_INFO[k].color}"></i>${STATE_INFO[k].label}</span>`).join('');
+    }
+    const present = new Set();
+    if (vData) {
+      for (let i = 0; i < vData.n; i++) present.add(vData.phases[i]);
+    }
+    return [2, 3, 4, 5, 6, 7, 9, 10].filter((k) => present.has(k))
+      .map((k) => `<span class="stage-chip"><i style="background:${PHASE_INFO[k].color}"></i>${PHASE_INFO[k].label}</span>`).join('');
+  }
+
+  // Fetch & render full voxelized CT tablet on Tab 1
+  let previewTimer = null;
+  function scheduleCtPreview() {
+    clearTimeout(previewTimer);
+    previewTimer = setTimeout(fetchCtPreview, 120);
+  }
+
+  async function fetchCtPreview() {
+    if (!state.schema) return;
+    try {
+      const resp = await fetch('/api/asd/ct_preview', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          exemplar_id: state.exemplarId,
+          run_id: state.runId,
+          structure: { ...state.structure, sim_voxel_um: state.simVoxelUm },
+          formulation: state.formulation,
+          seed: state.seed,
+        }),
+      });
+      if (!resp.ok) return;
+      const pv = await resp.json();
+      state.ctPreview = pv;
+      buildViewerMesh(glPreview, pv.tablet_3d);
+      updatePreview3D();
+    } catch (e) { /* non-fatal preview error */ }
+  }
+
+  function updatePreview3D() {
+    const pv = state.ctPreview;
+    if (!pv || !glPreview.inited) return;
+    paintVoxelTablet(glPreview, state.ct3dColor, state.ct3dSlice, null, 0);
+    const st = pv.ct_stats;
+    const orig = pv.ct_origin === 'tabpore_real_ct' ? 'Real tabpore CT' : 'Benchmark CT';
+    $('ct3d-hud').textContent =
+      `${orig} · ${pv.tablet_3d.shape_zyx.join('×')} (${pv.tablet_3d.n_voxels.toLocaleString()} vox) · Open pores ${st.open_pore_pct}%`;
+    $('ct3d-legend').innerHTML = legendHtmlFor(state.ct3dColor, glPreview.data);
+    $('ct-origin-lbl').textContent = `${orig} · ${pv.voxel_blend.resolved_vol_pct}% res / ${pv.voxel_blend.subvoxel_vol_pct}% sub`;
   }
 
   // ── TAB 2: Click-Each-Component Parameters & Run ────────────────────────
@@ -621,13 +948,11 @@
     const conv = computeVolumeFractions(state.formulation);
     const vMap = new Map(conv.map((c) => [c.id, c]));
 
-    // Ensure selectedCompKey is valid
     const validIds = new Set([...state.formulation.map((c) => c.id), '_tablet_medium']);
     if (!validIds.has(state.selectedCompKey)) {
       state.selectedCompKey = state.formulation[0]?.id || '_tablet_medium';
     }
 
-    // Render left master list of added components + Tablet/Medium/Endpoint
     const listItems = state.formulation.map((c) => {
       const rm = ROLE_META[c.role] || ROLE_META.filler_insoluble;
       const keys = getParamKeysForItem(c.id);
@@ -636,7 +961,7 @@
       return {
         key: c.id,
         name: c.name,
-        sub: `${c.weight_pct}% w/w · ${vp.toFixed(1)}% v/v · ${rm.label}`,
+        sub: `${c.weight_pct}% w · ${vp.toFixed(1)}% v · D50=${c.d50_um}µm`,
         color: rm.color,
         nParams: keys.length,
         oob,
@@ -676,7 +1001,6 @@
       });
     });
 
-    // Render right parameter editor for the selected component
     const isTM = state.selectedCompKey === '_tablet_medium';
     const comp = isTM ? null : state.formulation.find((c) => c.id === state.selectedCompKey);
     const rm = isTM ? ROLE_META._tablet_medium : (ROLE_META[comp.role] || ROLE_META.filler_insoluble);
@@ -687,7 +1011,7 @@
     $('ed-comp-badge').textContent = rm.label;
     $('ed-comp-sub').textContent = isTM
       ? 'Global tablet dry tensile strength, wetting contact angle, sub-voxel porosity, dissolution medium, and USP disintegration endpoint.'
-      : `Adjust the ${keys.length} physics parameters governing ${comp.name} (${comp.weight_pct}% w/w, D50 = ${comp.d50_um} µm).`;
+      : `Adjust the ${keys.length} physics parameters governing ${comp.name} (${comp.weight_pct}% w/w · D10=${comp.d10_um}, D50=${comp.d50_um}, D90=${comp.d90_um} µm).`;
 
     const container = $('comp-sliders-container');
     container.innerHTML = keys
@@ -697,16 +1021,13 @@
       .join('');
     bindSliderContainer(container, false);
 
-    // Toggle Medium & Endpoint controls
     const meBox = $('medium-endpoint-box');
     meBox.hidden = !isTM;
     if (isTM) {
       $('cfg-med-preset').value = state.medium?.preset_id || 'hcl_145';
       $('cfg-temp').value = state.medium?.temp_c ?? 37;
       $('cfg-ph').value = state.medium?.ph ?? 1.45;
-      document.querySelectorAll('input[name="ep-mode"]').forEach((r) => {
-        r.checked = r.value === state.endpoint.mode;
-      });
+      document.querySelectorAll('input[name="ep-mode"]').forEach((r) => { r.checked = r.value === state.endpoint.mode; });
       $('cfg-frag-mm').value = state.endpoint.max_fragment_mm;
       $('cfg-det-pct').value = state.endpoint.detached_pct;
     }
@@ -728,15 +1049,10 @@
     const tickHtml = `<div class="sl-def-tick" style="left:${pct(spec.default).toFixed(1)}%"></div>`;
 
     let tagHtml = '';
-    if (isOff) {
-      tagHtml = `<span class="sl-tag user">Off</span>`;
-    } else if (!spec.lit_range) {
-      tagHtml = `<span class="sl-tag user">User input</span>`;
-    } else if (oob) {
-      tagHtml = `<span class="sl-tag oob">Out of lit. (${spec.lit_range[0]}–${spec.lit_range[1]})</span>`;
-    } else {
-      tagHtml = `<span class="sl-tag lit">Lit. ${spec.lit_range[0]}–${spec.lit_range[1]}</span>`;
-    }
+    if (isOff) tagHtml = `<span class="sl-tag user">Off</span>`;
+    else if (!spec.lit_range) tagHtml = `<span class="sl-tag user">User input</span>`;
+    else if (oob) tagHtml = `<span class="sl-tag oob">Out of lit. (${spec.lit_range[0]}–${spec.lit_range[1]})</span>`;
+    else tagHtml = `<span class="sl-tag lit">Lit. ${spec.lit_range[0]}–${spec.lit_range[1]}</span>`;
 
     const impactHtml = impactMin != null
       ? `<span class="sl-impact-badge" title="OAT sensitivity span">±${(impactMin / 2).toFixed(1)} min</span>`
@@ -816,11 +1132,9 @@
     const el = $('run-summary-text');
     if (!el || !state.schema) return;
     const conv = computeVolumeFractions(state.formulation);
-    const nRes = conv.filter((c) => c.voxel_regime === 'resolved_domain').length;
-    const nSub = conv.length - nRes;
-    const modeStr = nRes === 0 ? 'Homogenized effective medium' : nSub > 0 ? 'Hybrid resolved + sub-voxel' : 'Particle-resolved homogeneous';
+    const totRes = conv.reduce((a, c) => a + c.phi_resolved * 100, 0);
     el.textContent =
-      `${state.structure?.source_label || 'CT Scan'} · Δx = ${state.simVoxelUm} µm (${modeStr}) · ` +
+      `${state.structure?.source_label || 'CT Scan'} · Δx = ${state.simVoxelUm} µm (${totRes.toFixed(0)}% res / ${(100 - totRes).toFixed(0)}% sub) · ` +
       `${state.formulation.length} component${state.formulation.length > 1 ? 's' : ''} · Medium pH ${state.medium?.ph ?? 1.45}`;
   }
 
@@ -850,14 +1164,14 @@
 
     if (progWrap) progWrap.hidden = false;
     if (progFill) progFill.style.width = '30%';
-    if (progLbl) progLbl.textContent = 'Seeding 3D voxel lattice…';
+    if (progLbl) progLbl.textContent = 'Seeding full CT voxel lattice…';
     [btnRun, btnTop, btnRerun].forEach((b) => { if (b) b.disabled = true; });
 
     const t0 = performance.now();
     const timer = setTimeout(() => {
       if (progFill) progFill.style.width = '72%';
-      if (progLbl) progLbl.textContent = 'Solving CA + knock-outs + Top-5 OAT…';
-    }, 180);
+      if (progLbl) progLbl.textContent = 'Solving 3D CA + knock-outs + Top-5 OAT…';
+    }, 220);
 
     try {
       const resp = await fetch('/api/asd/simulate', {
@@ -891,12 +1205,12 @@
     }
   }
 
-  // ── TAB 3: Results Rendering (3D CA, Kinetics, Bottlenecks, Top-5) ──────
+  // ── TAB 3: Results Rendering ────────────────────────────────────────────
   function renderResults() {
     const r = state.result;
     if (!r) return;
 
-    $('res-engine-badge').textContent = '3D Voxel CA Engine';
+    $('res-engine-badge').textContent = r.ct_origin === 'tabpore_real_ct' ? 'Real Micro-CT · 3D CA' : 'Benchmark CT · 3D CA';
     $('res-engine-notice').textContent = r.engine_notice;
     $('res-stale-pill').hidden = !state.stale;
 
@@ -952,12 +1266,9 @@
       </div>
     `).join('');
 
-    // 3. Top-5 Highest-Impact Interactive Parameters
     renderTop5Panel();
-
-    // 4. Rebuild 3D CA geometry & Kinetics chart
-    build3DFromCA(r.ca_3d);
-    update3DFrame();
+    buildViewerMesh(glMain, r.ca_3d);
+    updateMain3DFrame();
     renderKinetics();
   }
 
@@ -975,208 +1286,55 @@
     bindSliderContainer(list, true);
   }
 
-  // ── Real 3D Micro-CT Voxel CA Renderer (Three.js InstancedMesh) ─────────
-  const gl = {
-    inited: false,
-    renderer: null,
-    scene: null,
-    camera: null,
-    controls: null,
-    mesh: null,
-    ca: null, // decoded { shape, n, coords, phases, frames }
-    dummy: null,
-    colorTmp: null,
-  };
-
-  function init3D() {
-    if (gl.inited || typeof THREE === 'undefined') return;
-    const canvas = $('asd-gl');
-    if (!canvas) return;
-    gl.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
-    gl.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    gl.scene = new THREE.Scene();
-
-    gl.camera = new THREE.PerspectiveCamera(36, 16 / 10, 0.1, 100);
-    gl.camera.position.set(2.35, 1.85, 2.55);
-
-    gl.controls = new THREE.OrbitControls(gl.camera, canvas);
-    gl.controls.enableDamping = true;
-    gl.controls.dampingFactor = 0.08;
-    gl.controls.minDistance = 1.2;
-    gl.controls.maxDistance = 8.0;
-
-    gl.scene.add(new THREE.AmbientLight(0xffffff, 0.72));
-    const dl1 = new THREE.DirectionalLight(0xffffff, 0.78);
-    dl1.position.set(3, 5, 4);
-    gl.scene.add(dl1);
-    const dl2 = new THREE.DirectionalLight(0x93c5fd, 0.35);
-    dl2.position.set(-4, -2, -3);
-    gl.scene.add(dl2);
-
-    gl.dummy = new THREE.Object3D();
-    gl.colorTmp = new THREE.Color();
-    gl.inited = true;
-
-    window.addEventListener('resize', resize3D);
-    resize3D();
-    animate3D();
-  }
-
-  function resize3D() {
-    if (!gl.inited) return;
-    const wrap = $('asd-gl')?.parentElement;
-    if (!wrap) return;
-    const w = wrap.clientWidth;
-    const h = wrap.clientHeight;
-    if (w < 10 || h < 10) return;
-    gl.renderer.setSize(w, h, false);
-    gl.camera.aspect = w / h;
-    gl.camera.updateProjectionMatrix();
-  }
-
-  function build3DFromCA(caRaw) {
-    init3D();
-    if (!gl.inited || !caRaw) return;
-    if (gl.mesh) {
-      gl.scene.remove(gl.mesh);
-      gl.mesh.geometry.dispose();
-      gl.mesh.material.dispose();
-      gl.mesh = null;
-    }
-
-    const coords = b64ToU8(caRaw.coords_b64);
-    const phases = b64ToU8(caRaw.phases_b64);
-    const frames = caRaw.frames.map((f) => ({ t_s: f.t_s, states: b64ToU8(f.states_b64) }));
-    const [nz, ny, nx] = caRaw.shape_zyx;
-    const n = caRaw.n_voxels;
-
-    gl.ca = { nz, ny, nx, n, coords, phases, frames };
-
-    // Physical scaling: tablet diameter spans 2.0 scene units
-    const scaleXY = 2.0 / Math.max(nx, ny, 1);
-    const aspect = (state.structure?.thickness_mm || 3.5) / Math.max(state.structure?.diameter_mm || 10.0, 1.0);
-    const scaleZ = (2.0 * aspect) / Math.max(nz, 1);
-    gl.ca.scaleXY = scaleXY;
-    gl.ca.scaleZ = scaleZ;
-
-    const geo = new THREE.BoxGeometry(scaleXY * 0.94, scaleZ * 0.94, scaleXY * 0.94);
-    const mat = new THREE.MeshStandardMaterial({ roughness: 0.42, metalness: 0.05 });
-    gl.mesh = new THREE.InstancedMesh(geo, mat, n);
-    gl.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    gl.scene.add(gl.mesh);
-  }
-
-  function renderStageLegend() {
-    const leg = $('stage-legend');
-    if (!leg) return;
-    if (state.stageMode === 'states') {
-      const items = [1, 2, 3, 4, 6, 7];
-      leg.innerHTML = items.map((k) => `<span class="stage-chip"><i style="background:${STATE_INFO[k].color}"></i>${STATE_INFO[k].label}</span>`).join('');
-    } else {
-      const present = new Set();
-      if (gl.ca) {
-        for (let i = 0; i < gl.ca.n; i++) present.add(gl.ca.phases[i]);
-      }
-      const order = [2, 3, 4, 5, 6, 7, 9, 10, 0];
-      const shown = order.filter((k) => present.has(k));
-      leg.innerHTML = shown.map((k) => `<span class="stage-chip"><i style="background:${PHASE_INFO[k].color}"></i>${PHASE_INFO[k].label}</span>`).join('');
-    }
-  }
-
-  function update3DFrame() {
-    if (!gl.inited || !gl.mesh || !gl.ca || !state.result) return;
-    const { nz, ny, nx, n, coords, phases, frames, scaleXY, scaleZ } = gl.ca;
+  function updateMain3DFrame() {
+    if (!glMain.inited || !glMain.mesh || !glMain.data || !state.result) return;
+    const frames = glMain.data.frames;
     const k = state.result.kinetics;
     const tHorizon = k.t_horizon_s || 1800;
     const curT = state.tFrac * tHorizon;
 
-    // Pick closest CA frame
-    let fIdx = 0;
-    let bestD = Infinity;
+    let fIdx = 0, bestD = Infinity;
     for (let i = 0; i < frames.length; i++) {
       const dist = Math.abs(frames[i].t_s - curT);
       if (dist < bestD) { bestD = dist; fIdx = i; }
     }
-    const states = frames[fIdx].states;
 
-    const cx = (nx - 1) * 0.5;
-    const cy = (ny - 1) * 0.5;
-    const cz = (nz - 1) * 0.5;
+    paintVoxelTablet(glMain, state.stageMode, state.stageSlice, frames[fIdx].states, state.tFrac);
 
-    for (let i = 0; i < n; i++) {
-      const vz = coords[i * 3];
-      const vy = coords[i * 3 + 1];
-      const vx = coords[i * 3 + 2];
-
-      const px = (vx - cx) * scaleXY;
-      const py = (vz - cz) * scaleZ; // vertical axis in Three.js is Y
-      const pz = (vy - cy) * scaleXY;
-
-      const st = states[i];
-      const ph = phases[i];
-
-      // Cutaway hides front-right quadrant (+x, +z) so tablet core is exposed
-      const cutHidden = state.cutaway && px > 0.01 && pz > 0.01;
-      // Hide empty open pores in states view so porosity reads cleanly as true voids
-      const hideOpenPore = (state.stageMode === 'states' && st === 5) || (state.stageMode === 'phases' && ph === 0);
-
-      if (cutHidden || hideOpenPore) {
-        gl.dummy.position.set(0, 0, 0);
-        gl.dummy.scale.set(0.0001, 0.0001, 0.0001);
-      } else if (state.stageMode === 'states' && st === 7) {
-        // Detached voxels drift slightly outward and shrink
-        const drift = 1.0 + 0.28 * Math.min(1, state.tFrac * 1.3);
-        gl.dummy.position.set(px * drift, py * drift - 0.10 * state.tFrac, pz * drift);
-        gl.dummy.scale.set(0.45, 0.45, 0.45);
-      } else {
-        gl.dummy.position.set(px, py, pz);
-        gl.dummy.scale.set(1, 1, 1);
-      }
-      gl.dummy.updateMatrix();
-      gl.mesh.setMatrixAt(i, gl.dummy.matrix);
-
-      const hex = state.stageMode === 'phases'
-        ? (PHASE_INFO[ph]?.hex ?? 0x7C3AED)
-        : (STATE_INFO[st]?.hex ?? 0x94A3B8);
-      gl.colorTmp.setHex(hex);
-      gl.mesh.setColorAt(i, gl.colorTmp);
-    }
-
-    gl.mesh.instanceMatrix.needsUpdate = true;
-    if (gl.mesh.instanceColor) gl.mesh.instanceColor.needsUpdate = true;
-
-    // Update scrubber & HUD
     $('time-scrub').value = Math.round(state.tFrac * 1000);
     $('scrub-time').textContent = `t = ${Math.round(curT)} s / ${Math.round(tHorizon)} s`;
 
     const kIdx = Math.min(k.t_s.length - 1, Math.round(state.tFrac * (k.t_s.length - 1)));
     const dm = k.disintegrated_mass_pct[kIdx] ?? 0;
     const frag = k.max_fragment_mm?.[kIdx];
-    const modeTag = state.stageMode === 'phases'
-      ? `Homogeneous blend (Δx=${state.simVoxelUm} µm)`
-      : `Disintegrated ${dm.toFixed(0)}%${frag != null ? ` · Max frag ${frag.toFixed(1)} mm` : ''}`;
+    let modeTag = `Disintegrated ${dm.toFixed(0)}%${frag != null ? ` · Max frag ${frag.toFixed(1)} mm` : ''}`;
+    if (state.stageMode === 'ct') modeTag = `Full CT volume (${glMain.data.n.toLocaleString()} voxels)`;
+    else if (state.stageMode === 'phases') modeTag = `Volume-PSD blend (Δx=${state.simVoxelUm} µm)`;
     $('stage-hud').textContent = `t = ${Math.round(curT)} s · ${modeTag}`;
-
-    renderStageLegend();
+    $('stage-legend').innerHTML = legendHtmlFor(state.stageMode, glMain.data);
     updateKineticsCursor();
   }
 
+  // Unified animation loop for BOTH Tab 1 preview viewer and Tab 3 main CA viewer
   let lastTs = 0;
-  function animate3D(ts) {
-    requestAnimationFrame(animate3D);
-    if (!gl.inited) return;
-    if (state.playing && state.result && state.activeTab === 'results') {
-      const dt = lastTs ? Math.min(0.1, (ts - lastTs) / 1000) : 0.016;
-      const spd = Number($('play-speed')?.value || 1);
-      state.tFrac += dt * 0.08 * spd;
-      if (state.tFrac >= 1) state.tFrac = 0;
-      update3DFrame();
+  function animateAll(ts) {
+    requestAnimationFrame(animateAll);
+    if (state.activeTab === 'setup1' && state.pvTab === 'ct3d' && glPreview.inited) {
+      glPreview.controls.update();
+      glPreview.renderer.render(glPreview.scene, glPreview.camera);
+    }
+    if (state.activeTab === 'results' && glMain.inited) {
+      if (state.playing && state.result) {
+        const dt = lastTs ? Math.min(0.1, (ts - lastTs) / 1000) : 0.016;
+        const spd = Number($('play-speed')?.value || 1);
+        state.tFrac += dt * 0.08 * spd;
+        if (state.tFrac >= 1) state.tFrac = 0;
+        updateMain3DFrame();
+      }
+      glMain.controls.update();
+      glMain.renderer.render(glMain.scene, glMain.camera);
     }
     lastTs = ts || 0;
-    if (state.activeTab === 'results') {
-      gl.controls.update();
-      gl.renderer.render(gl.scene, gl.camera);
-    }
   }
 
   // ── Kinetics SVG Chart ──────────────────────────────────────────────────
@@ -1185,10 +1343,8 @@
     const r = state.result;
     if (!svg || !r) return;
     const k = r.kinetics;
-    const W = 680, H = 215;
-    const pad = { l: 42, r: 16, t: 12, b: 28 };
-    const pw = W - pad.l - pad.r;
-    const ph = H - pad.t - pad.b;
+    const W = 680, H = 215, pad = { l: 42, r: 16, t: 12, b: 28 };
+    const pw = W - pad.l - pad.r, ph = H - pad.t - pad.b;
     const tMax = k.t_horizon_s || 1800;
 
     const xOf = (t) => pad.l + (t / tMax) * pw;
@@ -1211,7 +1367,6 @@
       html += `<text x="${x}" y="${H - 8}" text-anchor="middle" font-size="10" fill="${txtCol}" font-family="ui-monospace,monospace">${tMax >= 300 ? (t / 60).toFixed(0) + 'm' : Math.round(t) + 's'}</text>`;
     }
 
-    // Dashed pinned baseline overlay
     const baseK = state.pinned[0]?.result?.kinetics;
     $('leg-base').hidden = !baseK;
     if (baseK) {
@@ -1246,7 +1401,7 @@
       const rect = svg.getBoundingClientRect();
       const relX = ((e.clientX - rect.left) / rect.width) * 680;
       state.tFrac = Math.max(0, Math.min(1, (relX - 42) / (680 - 42 - 16)));
-      update3DFrame();
+      updateMain3DFrame();
     };
     svg.addEventListener('pointerdown', (e) => { dragging = true; state.playing = false; $('btn-play').textContent = 'Play'; scrubFromEvent(e); });
     window.addEventListener('pointermove', (e) => { if (dragging) scrubFromEvent(e); });
@@ -1374,14 +1529,17 @@
     }
   }
 
-  // ── Bootstrap & Event Listeners ─────────────────────────────────────────
+  // ── Global Controls Wiring ──────────────────────────────────────────────
   function wireGlobalControls() {
-    // Workflow tabs
+    window.addEventListener('resize', () => {
+      resizeViewer(glPreview);
+      resizeViewer(glMain);
+    });
+
     document.querySelectorAll('.wf-tab').forEach((b) => {
       b.addEventListener('click', () => setActiveTab(b.dataset.tab));
     });
 
-    // Scan switcher dropdown
     $('scan-switch').addEventListener('change', (e) => loadSource(e.target.value, true));
 
     // Voxel size buttons
@@ -1392,19 +1550,110 @@
         syncHeaderControls();
         renderCtMetricsStrip();
         renderFormulationTable();
-        renderBlend2D();
+        if (state.pvTab === 'blend2d') renderBlend2D();
+        scheduleCtPreview();
         updateRunSummaryText();
       });
     });
 
-    // Seed input
     $('cfg-seed').addEventListener('change', (e) => {
       state.seed = Math.max(1, Number(e.target.value) || 42);
       state.stale = true;
-      renderBlend2D();
+      if (state.pvTab === 'blend2d') renderBlend2D();
+      scheduleCtPreview();
     });
 
-    // Add formulation component from preset
+    // Tab 1 right preview controls (3D Full Tablet vs 2D Voxel Probe)
+    document.querySelectorAll('#preview-view-tabs .seg-btn').forEach((b) => {
+      b.addEventListener('click', () => {
+        state.pvTab = b.dataset.pv;
+        document.querySelectorAll('#preview-view-tabs .seg-btn').forEach((x) => x.classList.toggle('active', x === b));
+        $('pv-panel-ct3d').hidden = state.pvTab !== 'ct3d';
+        $('pv-panel-blend2d').hidden = state.pvTab !== 'blend2d';
+        if (state.pvTab === 'ct3d') { resizeViewer(glPreview); updatePreview3D(); }
+        else renderBlend2D();
+      });
+    });
+    document.querySelectorAll('#ct3d-color-group .seg-btn').forEach((b) => {
+      b.addEventListener('click', () => {
+        state.ct3dColor = b.dataset.c;
+        document.querySelectorAll('#ct3d-color-group .seg-btn').forEach((x) => x.classList.toggle('active', x === b));
+        updatePreview3D();
+      });
+    });
+    document.querySelectorAll('#ct3d-slice-group .seg-btn').forEach((b) => {
+      b.addEventListener('click', () => {
+        state.ct3dSlice = b.dataset.s;
+        document.querySelectorAll('#ct3d-slice-group .seg-btn').forEach((x) => x.classList.toggle('active', x === b));
+        updatePreview3D();
+      });
+    });
+
+    // PSD Modal Dialog controls
+    const closePsd = () => $('psd-dlg').close();
+    $('psd-dlg-close').addEventListener('click', closePsd);
+    $('psd-dlg-cancel').addEventListener('click', closePsd);
+    $('psd-file-inp').addEventListener('change', (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      const reader = new FileReader();
+      reader.onload = () => { $('psd-text').value = String(reader.result || ''); };
+      reader.readAsText(f);
+    });
+    $('btn-psd-sample').addEventListener('click', () => {
+      $('psd-text').value = [
+        '# Bimodal spray-dried ASD laser-diffraction volume PSD (um, vol%)',
+        '8, 3.0',
+        '16, 14.5',
+        '28, 19.0',
+        '48, 9.5',
+        '85, 18.0',
+        '135, 24.0',
+        '210, 12.0',
+      ].join('\n');
+    });
+    $('btn-psd-clear').addEventListener('click', () => {
+      const row = state.formulation[state.psdModalIdx];
+      if (!row) return;
+      delete row.psd_bins;
+      $('psd-text').value = '';
+      state.stale = true;
+      renderPsdChart(row);
+      renderFormulationTable();
+      scheduleCtPreview();
+      toast('Reverted component to D10/D50/D90 split log-normal PSD');
+    });
+    $('psd-dlg-apply').addEventListener('click', async () => {
+      const row = state.formulation[state.psdModalIdx];
+      if (!row) return;
+      const txt = $('psd-text').value.trim();
+      if (!txt) { closePsd(); return; }
+      try {
+        const resp = await fetch('/api/asd/parse_psd', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: txt }),
+        });
+        if (!resp.ok) throw new Error('Need at least 2 valid (diameter_um, vol_pct) rows');
+        const emp = await resp.json();
+        row.psd_bins = emp.bins;
+        row.d10_um = emp.d10_um;
+        row.d50_um = emp.d50_um;
+        row.d90_um = emp.d90_um;
+        state.stale = true;
+        renderPsdChart(row);
+        renderFormulationTable();
+        if (state.pvTab === 'blend2d') renderBlend2D();
+        scheduleCtPreview();
+        toast(`Applied empirical PSD (${emp.bins.length} bins · D50=${emp.d50_um} µm)`);
+        closePsd();
+      } catch (err) {
+        toast(err.message);
+      }
+    });
+
+    // Add formulation component
     $('btn-add-comp').addEventListener('click', () => {
       const pid = $('preset-add-select').value;
       const p = state.schema.excipient_presets.find((x) => x.id === pid);
@@ -1423,12 +1672,13 @@
       });
       state.stale = true;
       renderFormulationTable();
-      renderBlend2D();
+      if (state.pvTab === 'blend2d') renderBlend2D();
+      scheduleCtPreview();
       updateRunSummaryText();
-      toast(`Added ${p.name} — click "Tune →" to adjust its parameters`);
+      toast(`Added ${p.name}`);
     });
 
-    // Step navigation & run buttons
+    // Navigation & run
     $('btn-goto-setup2').addEventListener('click', () => setActiveTab('setup2'));
     $('btn-back-setup1').addEventListener('click', () => setActiveTab('setup1'));
     $('btn-res-edit-setup').addEventListener('click', () => setActiveTab('setup2'));
@@ -1447,7 +1697,6 @@
       renderSetup2();
       toast('Reset all parameters to literature defaults');
     });
-
     $('btn-reset-comp').addEventListener('click', () => {
       const ex = state.schema.exemplars.find((e) => e.id === state.exemplarId) || state.schema.exemplars[0];
       const keys = getParamKeysForItem(state.selectedCompKey);
@@ -1461,7 +1710,7 @@
       toast('Reset component parameters');
     });
 
-    // Medium & Endpoint inputs on Step 2
+    // Medium & Endpoint inputs
     $('cfg-med-preset').addEventListener('change', (e) => {
       const m = state.schema.medium_presets.find((x) => x.id === e.target.value);
       if (m) {
@@ -1480,25 +1729,26 @@
     $('cfg-frag-mm').addEventListener('change', (e) => { state.endpoint.max_fragment_mm = Number(e.target.value) || 2.0; state.stale = true; });
     $('cfg-det-pct').addEventListener('change', (e) => { state.endpoint.detached_pct = Number(e.target.value) || 90; state.stale = true; });
 
-    // 3D Stage controls
+    // Tab 3 3D Stage controls
     document.querySelectorAll('#stage-mode-group .seg-btn').forEach((b) => {
       b.addEventListener('click', () => {
         state.stageMode = b.dataset.mode;
         document.querySelectorAll('#stage-mode-group .seg-btn').forEach((x) => x.classList.toggle('active', x === b));
-        update3DFrame();
+        updateMain3DFrame();
       });
     });
-    $('btn-cutaway').addEventListener('click', () => {
-      state.cutaway = !state.cutaway;
-      $('btn-cutaway').textContent = `Cut-away: ${state.cutaway ? 'On' : 'Off'}`;
-      $('btn-cutaway').setAttribute('aria-pressed', state.cutaway ? 'true' : 'false');
-      update3DFrame();
+    document.querySelectorAll('#stage-slice-group .seg-btn').forEach((b) => {
+      b.addEventListener('click', () => {
+        state.stageSlice = b.dataset.slice;
+        document.querySelectorAll('#stage-slice-group .seg-btn').forEach((x) => x.classList.toggle('active', x === b));
+        updateMain3DFrame();
+      });
     });
     $('btn-cam-reset').addEventListener('click', () => {
-      if (!gl.inited) return;
-      gl.camera.position.set(2.35, 1.85, 2.55);
-      gl.controls.target.set(0, 0, 0);
-      gl.controls.update();
+      if (!glMain.inited) return;
+      glMain.camera.position.set(2.35, 1.95, 2.55);
+      glMain.controls.target.set(0, 0, 0);
+      glMain.controls.update();
     });
     $('btn-play').addEventListener('click', () => {
       state.playing = !state.playing;
@@ -1508,17 +1758,13 @@
       state.playing = false;
       $('btn-play').textContent = 'Play';
       state.tFrac = Number(e.target.value) / 1000;
-      update3DFrame();
+      updateMain3DFrame();
     });
 
     // Pin, Compare, Export, Calibrate
     $('btn-pin').addEventListener('click', () => pinCurrent());
     $('btn-pin-here').addEventListener('click', () => pinCurrent());
-    $('btn-clear-pins').addEventListener('click', () => {
-      state.pinned = [];
-      renderCompareTable();
-      renderResults();
-    });
+    $('btn-clear-pins').addEventListener('click', () => { state.pinned = []; renderCompareTable(); renderResults(); });
     $('btn-cmp-benchmark').addEventListener('click', runCompareBenchmark);
     $('btn-run-calibrate').addEventListener('click', runCalibration);
     $('btn-apply-cal').addEventListener('click', () => {
@@ -1541,6 +1787,7 @@
     initTheme();
     initBlendHover();
     initKineticsScrub();
+    animateAll();
 
     try {
       const resp = await fetch('/api/asd/schema', { credentials: 'same-origin' });
@@ -1549,11 +1796,10 @@
       for (const p of state.schema.parameters) state.paramMap[p.key] = p;
       $('asd-ver').textContent = `ASD v${state.schema.version}`;
 
-      // Populate dropdowns
       const sw = $('scan-switch');
       sw.innerHTML = [
+        ...(state.schema.ct_runs || []).map((r) => `<option value="run:${esc(r.id)}">Micro-CT · ${esc(r.sample)}</option>`),
         ...state.schema.exemplars.map((e) => `<option value="${esc(e.id)}">${esc(e.short_name)}</option>`),
-        ...(state.schema.ct_runs || []).map((r) => `<option value="run:${esc(r.id)}">Workspace CT · ${esc(r.sample)}</option>`),
       ].join('');
 
       $('preset-add-select').innerHTML = state.schema.excipient_presets
@@ -1566,9 +1812,17 @@
 
       wireGlobalControls();
 
-      // Default to URL ?run= or ?exemplar= or Scan A; pre-run 3D CA in background while landing on Tab 1
+      // Prefer URL ?run=..., else first real workspace CT scan if available, else Scan A benchmark
       const qp = new URLSearchParams(location.search);
-      const initialSrc = qp.get('run') ? 'run:' + qp.get('run') : (qp.get('exemplar') || 'exemplar_scan_a');
+      const firstReal = (state.schema.ct_runs || [])[0];
+      const initialSrc = qp.get('run')
+        ? 'run:' + qp.get('run')
+        : qp.get('exemplar')
+          ? qp.get('exemplar')
+          : firstReal
+            ? 'run:' + firstReal.id
+            : 'exemplar_scan_a';
+
       loadSource(initialSrc, true);
       setActiveTab('setup1');
     } catch (e) {

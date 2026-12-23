@@ -21,7 +21,11 @@ from asd_disint import (
     assign_homogeneous_phases,
     calibrate_k_gel,
     load_or_build_ct_volume,
+    load_tabpore_viewer_labels,
+    parse_empirical_psd,
+    preview_ct_tablet,
     preview_evaluate,
+    psd_volume_distribution,
     render_parameters_markdown,
     simulate_disintegration,
     weight_to_volume_fractions,
@@ -64,11 +68,32 @@ def test_weight_to_volume_dense_filler_effect():
     assert pytest.approx(rows[0]["volume_pct"] + rows[1]["volume_pct"], abs=0.05) == 100.0
 
 
-def test_psd_lognormal_and_asymmetry_flag():
+def test_psd_lognormal_and_empirical_volume_distribution():
     sym = analyze_psd(30.0, 60.0, 120.0)
     assert sym["valid"] and not sym["asymmetric"]
     asym = analyze_psd(10.0, 50.0, 70.0)  # 50/10=5.0 vs 70/50=1.4 -> ratio 3.57 > 1.5
     assert asym["valid"] and asym["asymmetric"]
+
+    # Split log-normal continuous resolved fraction drops smoothly with coarser voxel size
+    comp = {"d10_um": 38.0, "d50_um": 81.2, "d90_um": 155.0}
+    p10 = psd_volume_distribution(comp, 10.0)
+    p50 = psd_volume_distribution(comp, 50.0)
+    p100 = psd_volume_distribution(comp, 100.0)
+    assert p10["f_resolved"] > 0.95
+    assert 0.45 < p50["f_resolved"] < 0.75
+    assert p100["f_resolved"] < 0.25
+    assert pytest.approx(p50["f_resolved"] + p50["f_subvoxel"], abs=1e-4) == 1.0
+
+    # Empirical bimodal PSD bins
+    emp = parse_empirical_psd([
+        {"d_um": 15.0, "vol_pct": 30.0},
+        {"d_um": 45.0, "vol_pct": 20.0},
+        {"d_um": 120.0, "vol_pct": 50.0},
+    ])
+    assert emp is not None and emp["d10_um"] < emp["d50_um"] < emp["d90_um"]
+    pe = psd_volume_distribution({"psd_bins": emp["bins"]}, 50.0)
+    assert pe["source"] == "empirical_psd"
+    assert pytest.approx(pe["f_resolved"], abs=1e-3) == 0.5
 
 
 def test_exemplar_ordering_and_bottleneck_ranking():
@@ -93,7 +118,7 @@ def test_exemplar_ordering_and_bottleneck_ranking():
     assert rescued["diagnostics"]["salt_suppression_pct"] > 20.0
 
 
-def test_3d_ca_engine_ordering_voxel_blending_and_calibration():
+def test_3d_ca_engine_ordering_psd_blending_and_calibration():
     # 1. Scan A vs Scan B ordering in the real 3D micro-CT voxel CA engine
     res_a = simulate_disintegration({"exemplar_id": "exemplar_scan_a", "structure": {"sim_voxel_um": 25.0}})
     res_b = simulate_disintegration({"exemplar_id": "exemplar_scan_b", "structure": {"sim_voxel_um": 25.0}})
@@ -103,26 +128,30 @@ def test_3d_ca_engine_ordering_voxel_blending_and_calibration():
     assert res_b["bottlenecks"][0]["id"] == "polymer_gel"
     assert len(res_a["top5_param_keys"]) == 5
 
-    # Verify 3D CA snapshot payload decodes cleanly
+    # Verify full-tablet 3D CA snapshot payload + raw CT labels decode cleanly
     ca = res_a["ca_3d"]
-    assert ca["n_voxels"] > 500
+    assert ca["n_voxels"] > 5000
     assert len(base64.b64decode(ca["coords_b64"])) == ca["n_voxels"] * 3
+    assert len(base64.b64decode(ca["ct_labels_b64"])) == ca["n_voxels"]
     assert len(base64.b64decode(ca["phases_b64"])) == ca["n_voxels"]
     assert len(ca["frames"]) == 16
     assert len(base64.b64decode(ca["frames"][0]["states_b64"])) == ca["n_voxels"]
 
-    # 2. Voxel-size homogeneous blend transitions on 5-component HPMC ASD (10 um vs 100 um)
+    # 2. Continuous volume-PSD split across voxel sizes (10 um vs 100 um) on 5-component HPMC ASD
     ex_h = EXEMPLARS["exemplar_hpmc_66"]
-    labels, _ = load_or_build_ct_volume(ex_h["structure"], grid_xy=18, seed=42)
+    labels, _ = load_or_build_ct_volume(ex_h["structure"], grid_xy=20, seed=42)
     fine = assign_homogeneous_phases(labels, ex_h["formulation"], sim_voxel_um=10.0, seed=42)
     coarse = assign_homogeneous_phases(labels, ex_h["formulation"], sim_voxel_um=100.0, seed=42)
-    assert fine["blend_mode"] == "hybrid_resolved_and_subvoxel"
-    assert len(fine["resolved"]) == 4 and len(fine["subvoxel"]) == 1
-    assert coarse["blend_mode"] == "homogenized_effective_medium"
-    assert len(coarse["resolved"]) == 0 and len(coarse["subvoxel"]) == 5
+    assert fine["resolved_vol_pct"] > 90.0
+    assert coarse["subvoxel_vol_pct"] > 80.0
     assert fine["asd_percolating_3d"] is True
 
-    # 3. CCS + KCl rescue on Scan A dramatically lowers disintegration time
+    # 3. Fast full-tablet CT preview for Tab 1
+    pv = preview_ct_tablet({"exemplar_id": "exemplar_hpmc_66", "structure": {"sim_voxel_um": 25.0}})
+    assert pv["tablet_3d"]["n_voxels"] > 5000
+    assert pv["ct_stats"]["open_pore_pct"] > 0
+
+    # 4. CCS + KCl rescue on Scan A dramatically lowers disintegration time
     res_rescue = simulate_disintegration({
         "exemplar_id": "exemplar_scan_a",
         "structure": {"sim_voxel_um": 25.0},
@@ -130,10 +159,34 @@ def test_3d_ca_engine_ordering_voxel_blending_and_calibration():
     })
     assert res_rescue["predicted_time"]["median_s"] < res_a["predicted_time"]["median_s"] * 0.4
 
-    # 4. Phase 2 USP calibration of k_gel
+    # 5. Phase 2 USP calibration of k_gel
     cal = calibrate_k_gel({"exemplar_id": "exemplar_scan_a", "structure": {"sim_voxel_um": 25.0}}, target_time_min=10.0)
     assert 0.1 <= cal["fitted_k_gel_um_s05"] <= 20.0
     assert abs(cal["residual_min"]) < 1.5
+
+
+def test_real_tabpore_viewer_ct_volume_loader(tmp_path):
+    """Verify a real tabpore segmentation exported to viewer/ drives the 3D disintegration engine."""
+    from tabpore.config import Config
+    from tabpore.pipeline import analyze
+    from tabpore.synthetic import make_tablet_phantom
+    from tabpore.viewer_data import export_viewer
+
+    ph = make_tablet_phantom("small", porosity=0.15, voxel_size_um=20.0, seed=7)
+    cfg = Config(voxel_size_um=20.0, psd=False, network=False, viewer_data=True)
+    res = analyze(ph.volume, cfg, voxel_size_um=20.0)
+    vdir = tmp_path / "viewer"
+    export_viewer(res, vdir, sample="synthetic_ct")
+
+    loaded = load_tabpore_viewer_labels(vdir)
+    assert loaded is not None
+    vol, disp_um = loaded
+    assert vol.ndim == 3 and disp_um >= 20.0
+    assert (vol == 1).any() and (vol == 2).any()
+
+    sim = simulate_disintegration({"exemplar_id": "exemplar_scan_a", "structure": {"sim_voxel_um": 25.0}}, viewer_dir=vdir)
+    assert sim["ct_origin"] == "tabpore_real_ct"
+    assert "Real tabpore micro-CT volume" in sim["engine_notice"]
 
 
 class _Client:
@@ -163,6 +216,7 @@ def test_disintegration_web_routes_and_security(tmp_path):
         assert c("GET", "/disintegration")[0] == 403
         assert c("GET", "/api/asd/schema")[0] == 403
         assert c("POST", "/api/asd/simulate", {"exemplar_id": "exemplar_scan_a"})[0] == 403
+        assert c("POST", "/api/asd/ct_preview", {"exemplar_id": "exemplar_scan_a"})[0] == 403
 
         # Authenticate via tabpore key
         st, _ = c("GET", f"/?key={srv.ws.token}")
@@ -170,7 +224,7 @@ def test_disintegration_web_routes_and_security(tmp_path):
 
         st, html = c("GET", "/disintegration")
         assert st == 200 and b"What limits disintegration" in html
-        assert b"Top 5 Highest-Impact Parameters" in html
+        assert b"Full Voxelized CT Tablet" in html
         assert c("GET", "/asd-static/disintegration.css")[0] == 200
         assert c("GET", "/asd-static/disintegration.js")[0] == 200
         # Path traversal blocked
@@ -182,6 +236,12 @@ def test_disintegration_web_routes_and_security(tmp_path):
         assert len(schema["parameters"]) == len(PARAMETERS)
         assert len(schema["exemplars"]) == 3
         assert "_tablet_medium" in schema["role_param_keys"]
+
+        st, pv = c("POST", "/api/asd/ct_preview", {"exemplar_id": "exemplar_scan_a", "structure": {"sim_voxel_um": 25.0}})
+        assert st == 200 and pv["tablet_3d"]["n_voxels"] > 5000
+
+        st, psd = c("POST", "/api/asd/parse_psd", {"text": "10, 20\n50, 50\n150, 30"})
+        assert st == 200 and len(psd["bins"]) == 3 and psd["d10_um"] < psd["d50_um"] < psd["d90_um"]
 
         st, sim = c("POST", "/api/asd/simulate", {"exemplar_id": "exemplar_scan_a", "structure": {"sim_voxel_um": 50.0}})
         assert st == 200

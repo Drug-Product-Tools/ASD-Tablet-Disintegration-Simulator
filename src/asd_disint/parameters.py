@@ -805,6 +805,154 @@ def analyze_psd(d10: float | None, d50: float | None, d90: float | None) -> dict
     }
 
 
+def _norm_cdf(z: float) -> float:
+    return 0.5 * (1.0 + math.erf(z / math.sqrt(2.0)))
+
+
+def parse_empirical_psd(raw_bins: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Normalize empirical volume-weighted PSD bins ``[{"d_um": d, "vol_pct": v}, ...]``
+    and extract exact cumulative D10, D50, D90 quantiles."""
+    pts: list[tuple[float, float]] = []
+    for row in raw_bins or []:
+        if not isinstance(row, dict):
+            continue
+        try:
+            d = float(row.get("d_um", 0.0))
+            v = float(row.get("vol_pct", row.get("vol_frac", 0.0)))
+        except (TypeError, ValueError):
+            continue
+        if d > 0 and v >= 0:
+            pts.append((d, v))
+    if len(pts) < 2:
+        return None
+    pts.sort(key=lambda x: x[0])
+    tot = sum(v for _, v in pts)
+    if tot <= 0:
+        return None
+    bins = [{"d_um": round(d, 3), "vol_frac": v / tot, "vol_pct": round(100.0 * v / tot, 3)} for d, v in pts]
+
+    # Cumulative volume fraction for quantile interpolation
+    cums = []
+    acc = 0.0
+    for b in bins:
+        acc += b["vol_frac"]
+        cums.append((b["d_um"], acc))
+
+    def _q(target: float) -> float:
+        prev_d, prev_c = cums[0][0] * 0.5, 0.0
+        for d, c in cums:
+            if c >= target:
+                if c <= prev_c:
+                    return d
+                frac = (target - prev_c) / (c - prev_c)
+                # Log-diameter interpolation across bin
+                return math.exp(math.log(max(prev_d, 1e-3)) + frac * (math.log(d) - math.log(max(prev_d, 1e-3))))
+            prev_d, prev_c = d, c
+        return cums[-1][0]
+
+    return {
+        "bins": bins,
+        "d10_um": round(_q(0.10), 2),
+        "d50_um": round(_q(0.50), 2),
+        "d90_um": round(_q(0.90), 2),
+    }
+
+
+def psd_volume_distribution(
+    component: dict[str, Any],
+    sim_voxel_um: float,
+    *,
+    cutoff_factor: float = 1.4,
+) -> dict[str, Any]:
+    """Compute continuous resolved vs. sub-voxel volume fractions from a component's
+    full volume PSD (empirical laser-diffraction bins or split log-normal fit to D10/D50/D90).
+
+    Particles with diameter ``d >= cutoff_factor * sim_voxel_um`` are placed as polydisperse
+    resolved voxel domains; finer particles ``d < cutoff_factor * sim_voxel_um`` are carried
+    homogeneously in the sub-voxel effective medium.
+    """
+    cutoff_um = max(1.0, float(sim_voxel_um) * float(cutoff_factor))
+    z90 = 1.2815515655
+
+    emp = parse_empirical_psd(component.get("psd_bins") or [])
+    if emp is not None:
+        bins = emp["bins"]
+        d10, d50, d90 = emp["d10_um"], emp["d50_um"], emp["d90_um"]
+        f_res = sum(b["vol_frac"] for b in bins if b["d_um"] >= cutoff_um)
+        f_res = max(0.0, min(1.0, f_res))
+        f_sub = 1.0 - f_res
+        res_bins = [b for b in bins if b["d_um"] >= cutoff_um]
+        if res_bins and f_res > 1e-6:
+            r_tot = sum(b["vol_frac"] for b in res_bins) or 1.0
+            res_mean = sum(b["d_um"] * (b["vol_frac"] / r_tot) for b in res_bins)
+            res_sample_bins = [{"d_um": b["d_um"], "w": b["vol_frac"] / r_tot} for b in res_bins]
+        else:
+            res_mean = cutoff_um
+            res_sample_bins = []
+        return {
+            "source": "empirical_psd",
+            "d10_um": d10,
+            "d50_um": d50,
+            "d90_um": d90,
+            "cutoff_um": round(cutoff_um, 2),
+            "f_resolved": round(f_res, 4),
+            "f_subvoxel": round(f_sub, 4),
+            "resolved_mean_um": round(res_mean, 2),
+            "resolved_bins": res_sample_bins,
+        }
+
+    # Parametric split log-normal volume distribution matching D10, D50, D90 exactly
+    d50 = max(1.0, float(component.get("d50_um") or 65.0))
+    d10 = float(component.get("d10_um") or (d50 * 0.45))
+    d90 = float(component.get("d90_um") or (d50 * 2.0))
+    d10 = max(0.5, min(d10, d50 * 0.95))
+    d90 = max(d50 * 1.05, d90)
+
+    mu = math.log(d50)
+    sig_lo = max(0.05, math.log(d50 / d10) / z90)
+    sig_hi = max(0.05, math.log(d90 / d50) / z90)
+
+    ln_c = math.log(cutoff_um)
+    sig_at_c = sig_lo if cutoff_um <= d50 else sig_hi
+    cdf_c = _norm_cdf((ln_c - mu) / sig_at_c)
+    f_sub = max(0.0, min(1.0, cdf_c))
+    f_res = 1.0 - f_sub
+
+    # Build 20-point discrete volume bins over the resolved tail [cutoff_um, D99] for polydisperse sampling
+    res_sample_bins: list[dict[str, float]] = []
+    if f_res > 0.01:
+        d_hi = max(cutoff_um * 1.15, math.exp(mu + 2.326 * sig_hi))
+        n_b = 16
+        edges = [math.exp(math.log(cutoff_um) + (math.log(d_hi) - math.log(cutoff_um)) * i / n_b) for i in range(n_b + 1)]
+        raw_w = []
+        mids = []
+        for a, b in zip(edges[:-1], edges[1:]):
+            mid = math.sqrt(a * b)
+            ca = _norm_cdf((math.log(a) - mu) / (sig_lo if a <= d50 else sig_hi))
+            cb = _norm_cdf((math.log(b) - mu) / (sig_lo if b <= d50 else sig_hi))
+            w = max(0.0, cb - ca)
+            if w > 0:
+                mids.append(mid)
+                raw_w.append(w)
+        w_sum = sum(raw_w) or 1.0
+        res_sample_bins = [{"d_um": round(m, 2), "w": w / w_sum} for m, w in zip(mids, raw_w)]
+        res_mean = sum(b["d_um"] * b["w"] for b in res_sample_bins)
+    else:
+        res_mean = cutoff_um
+
+    return {
+        "source": "d10_d50_d90_lognormal",
+        "d10_um": round(d10, 2),
+        "d50_um": round(d50, 2),
+        "d90_um": round(d90, 2),
+        "cutoff_um": round(cutoff_um, 2),
+        "f_resolved": round(f_res, 4),
+        "f_subvoxel": round(f_sub, 4),
+        "resolved_mean_um": round(res_mean, 2),
+        "resolved_bins": res_sample_bins,
+    }
+
+
 def default_parameter_values() -> dict[str, float]:
     return {p.key: p.default for p in PARAMETERS}
 

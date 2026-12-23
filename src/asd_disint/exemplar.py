@@ -272,33 +272,36 @@ EXEMPLARS: dict[str, dict[str, Any]] = {
 }
 
 
-def extract_structure_from_tabpore_run(run_info: dict[str, Any]) -> dict[str, Any]:
-    """Build a simulator CT structure descriptor from a completed tabpore ``run_info`` dict."""
-    s = run_info.get("summary") or {}
+def extract_structure_from_tabpore_run(run_info: dict[str, Any], summary: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Build a simulator CT structure descriptor from a completed tabpore run and its ``summary.json``."""
+    s = summary or run_info.get("summary") or {}
     por = s.get("porosity") or {}
-    geom = s.get("geometry") or {}
-    st = s.get("streams") or {}
-    ch = st.get("channels") or {}
-    open_ch = ch.get("open") or {}
+    tab = s.get("tablet") or s.get("geometry") or {}
+    psd_lt = s.get("pore_size_local_thickness") or {}
+    net = s.get("network") or {}
 
-    diam = geom.get("diameter_mm") or geom.get("equivalent_diameter_mm") or 8.0
-    thick = geom.get("height_mm") or geom.get("thickness_mm") or 3.2
-    # Estimate effective pore radius from open-channel median width or PSD if present
-    med_diam_um = open_ch.get("median_diameter_um") or open_ch.get("mean_diameter_um")
-    if med_diam_um:
-        r_e = max(3.0, float(med_diam_um) * 0.5)
-    else:
-        r_e = 18.0
-    tort = float(open_ch.get("median_tortuosity") or open_ch.get("mean_tortuosity") or 1.8)
+    diam = tab.get("diameter_mm") or tab.get("equivalent_diameter_mm") or 8.0
+    thick = tab.get("height_mm") or tab.get("thickness_mm") or 3.2
+    # Estimate effective pore radius from local thickness PSD median or open-channel mean radius
+    med_diam_um = (
+        psd_lt.get("d50_um")
+        or psd_lt.get("median_um")
+        or psd_lt.get("mean_um")
+        or (net.get("open_mean_radius_um") * 2.0 if net.get("open_mean_radius_um") else None)
+    )
+    r_e = max(3.0, float(med_diam_um) * 0.5) if med_diam_um else 18.0
+    tort = float(net.get("open_median_tortuosity") or net.get("mean_tortuosity") or 1.8)
+    vs = float(s.get("voxel_size_um") or 10.0)
 
     return {
         "run_id": run_info.get("id"),
-        "source_label": f"tabpore scan: {run_info.get('sample') or run_info.get('id')}",
-        "voxel_size_um": float(s.get("voxel_size_um") or 10.0),
+        "has_real_ct_volume": bool(run_info.get("viewer")),
+        "source_label": f"Micro-CT scan: {run_info.get('sample') or run_info.get('id')}",
+        "voxel_size_um": round(vs, 2),
         "rve_voxels": 160,
         "diameter_mm": round(float(diam), 2),
         "thickness_mm": round(float(thick), 2),
-        "envelope_volume_mm3": round(float(geom.get("envelope_volume_mm3") or 0.0), 2),
+        "envelope_volume_mm3": round(float(tab.get("envelope_volume_mm3") or 0.0), 2),
         "total_porosity_pct": round(float(por.get("total_percent") or 15.0), 2),
         "open_porosity_pct": round(float(por.get("open_percent") or 10.0), 2),
         "closed_porosity_pct": round(float(por.get("closed_percent") or 5.0), 2),
@@ -306,7 +309,7 @@ def extract_structure_from_tabpore_run(run_info: dict[str, Any]) -> dict[str, An
         "tortuosity": round(max(1.0, tort), 2),
         "hardness_n": None,
         "dry_tensile_mpa": 1.2,
-        "bonding_note": "Extracted from completed tabpore micro-CT analysis. Adjust dry tensile strength to match hardness.",
+        "bonding_note": "Extracted directly from completed tabpore micro-CT scan & 3D segmented voxel volume.",
     }
 
 

@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 from typing import Any
 
 from .. import __version__ as ASD_VERSION
-from ..engine import calibrate_k_gel, simulate_disintegration
+from ..engine import calibrate_k_gel, preview_ct_tablet, simulate_disintegration
 from ..exemplar import EXEMPLARS, extract_structure_from_tabpore_run, preview_evaluate
 from ..parameters import (
     EXCIPIENT_PRESETS,
@@ -16,6 +17,7 @@ from ..parameters import (
     PARAMETERS,
     PERCOLATION_REFS,
     ROLE_PARAM_KEYS,
+    parse_empirical_psd,
     weight_to_volume_fractions,
 )
 
@@ -31,21 +33,40 @@ def _safe_static(rel: str) -> Path | None:
         return None
 
 
-def _resolve_run_context(handler, data: dict[str, Any]) -> tuple[dict[str, Any], Path | None]:
-    """Resolve optional tabpore run_id into extracted CT structure + labels.npy path."""
+def _read_run_summary(res_dir: Path | None) -> dict[str, Any] | None:
+    if res_dir is None:
+        return None
+    sp = res_dir / "summary.json"
+    if not sp.is_file():
+        return None
+    try:
+        return json.loads(sp.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+
+
+def _resolve_run_context(handler, data: dict[str, Any]) -> tuple[dict[str, Any], Path | None, Path | None]:
+    """Resolve optional tabpore ``run_id`` into extracted CT structure, ``labels.npy`` path,
+    and ``viewer/`` directory holding the segmented 3D CT label atlas."""
     rid = data.get("run_id")
     labels_path: Path | None = None
+    viewer_dir: Path | None = None
     if rid:
-        info = handler.ws.run_info(str(rid), full=True)
-        if info and info.get("state") == "done":
-            if not data.get("structure"):
-                data = dict(data, structure=extract_structure_from_tabpore_run(info))
+        info = handler.ws.run_info(str(rid), full=False)
+        res_dir = handler.ws.results_dir(str(rid))
+        if info and info.get("state") == "done" and res_dir is not None:
+            summary = _read_run_summary(res_dir)
+            if not data.get("structure") and summary:
+                data = dict(data, structure=extract_structure_from_tabpore_run(info, summary))
+            vdir = res_dir / "viewer"
+            if (vdir / "meta.json").is_file():
+                viewer_dir = vdir
             run_dir = handler.ws.runs / str(rid)
-            for cand in (run_dir / "_work" / "labels.npy", run_dir / "labels.npy"):
+            for cand in (run_dir / "_work" / "labels.npy", res_dir / "labels.npy", run_dir / "labels.npy"):
                 if cand.is_file():
                     labels_path = cand
                     break
-    return data, labels_path
+    return data, labels_path, viewer_dir
 
 
 def page_disintegration(handler, q):
@@ -67,13 +88,18 @@ def api_schema(handler, q):
     for d in sorted(handler.ws.runs.iterdir(), reverse=True):
         if not d.is_dir():
             continue
-        info = handler.ws.run_info(d.name, full=True)
-        if info and info.get("state") == "done" and info.get("summary"):
+        info = handler.ws.run_info(d.name, full=False)
+        if not info or info.get("state") != "done":
+            continue
+        res_dir = handler.ws.results_dir(d.name)
+        summary = _read_run_summary(res_dir)
+        if summary:
             ct_runs.append({
                 "id": info["id"],
-                "sample": info.get("sample") or info["id"],
-                "created": info.get("created"),
-                "structure": extract_structure_from_tabpore_run(info),
+                "sample": info.get("sample") or summary.get("sample") or info["id"],
+                "created": info.get("created") or summary.get("created_utc"),
+                "has_real_ct_volume": bool(info.get("viewer")),
+                "structure": extract_structure_from_tabpore_run(info, summary),
             })
 
     handler._json({
@@ -90,11 +116,19 @@ def api_schema(handler, q):
     })
 
 
+def api_ct_preview(handler, q):
+    """Return the full voxelized 3D micro-CT tablet and PSD phase mapping for Tab 1 preview."""
+    data = handler._body_json()
+    data, labels_path, viewer_dir = _resolve_run_context(handler, data)
+    result = preview_ct_tablet(data, labels_path=labels_path, viewer_dir=viewer_dir)
+    handler._json(result)
+
+
 def api_simulate(handler, q):
     """Run the 3D micro-CT voxel CA disintegration simulation + knock-out ranking + Top-5 sensitivity."""
     data = handler._body_json()
-    data, labels_path = _resolve_run_context(handler, data)
-    result = simulate_disintegration(data, labels_path=labels_path)
+    data, labels_path, viewer_dir = _resolve_run_context(handler, data)
+    result = simulate_disintegration(data, labels_path=labels_path, viewer_dir=viewer_dir)
     handler._json(result)
 
 
@@ -106,15 +140,40 @@ def api_calibrate(handler, q):
         from tabpore.app.server import HTTPError
 
         raise HTTPError(400, "target_time_min is required")
-    data, labels_path = _resolve_run_context(handler, data)
-    result = calibrate_k_gel(data, float(target_min), labels_path=labels_path)
+    data, labels_path, viewer_dir = _resolve_run_context(handler, data)
+    result = calibrate_k_gel(data, float(target_min), labels_path=labels_path, viewer_dir=viewer_dir)
     handler._json(result)
+
+
+def api_parse_psd(handler, q):
+    """Parse raw two-column CSV/TSV volume PSD data (diameter_um, vol_pct) into normalized bins + D10/D50/D90."""
+    data = handler._body_json()
+    raw_bins = data.get("psd_bins")
+    if not raw_bins and isinstance(data.get("text"), str):
+        parsed = []
+        for line in data["text"].splitlines():
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            parts = re.split(r"[\s,;]+", line)
+            if len(parts) >= 2:
+                try:
+                    parsed.append({"d_um": float(parts[0]), "vol_pct": float(parts[1])})
+                except ValueError:
+                    continue
+        raw_bins = parsed
+    emp = parse_empirical_psd(raw_bins or [])
+    if emp is None:
+        from tabpore.app.server import HTTPError
+
+        raise HTTPError(400, "Provide at least 2 valid (diameter_um, volume_pct) rows")
+    handler._json(emp)
 
 
 def api_preview(handler, q):
     """Evaluate a formulation + CT structure + parameter set with the fast scaling surrogate."""
     data = handler._body_json()
-    data, _ = _resolve_run_context(handler, data)
+    data, _, _ = _resolve_run_context(handler, data)
     result = preview_evaluate(data)
     handler._json(result)
 
@@ -143,8 +202,10 @@ ROUTES = [
     ("GET", R(r"^/disintegration$"), page_disintegration),
     ("GET", R(r"^/asd-static/(.+)$"), static_asset),
     ("GET", R(r"^/api/asd/schema$"), api_schema),
+    ("POST", R(r"^/api/asd/ct_preview$"), api_ct_preview),
     ("POST", R(r"^/api/asd/simulate$"), api_simulate),
     ("POST", R(r"^/api/asd/calibrate$"), api_calibrate),
+    ("POST", R(r"^/api/asd/parse_psd$"), api_parse_psd),
     ("POST", R(r"^/api/asd/preview$"), api_preview),
     ("POST", R(r"^/api/asd/formulation$"), api_convert_formulation),
 ]

@@ -29,24 +29,32 @@ Open the printed URL and click **Disintegration** in the top navigation bar (or 
 
 All equations implemented in [`src/asd_disint/engine.py`](src/asd_disint/engine.py) and [`src/asd_disint/parameters.py`](src/asd_disint/parameters.py) follow our literature synthesis ([`docs/asd_literature/README.md`](docs/asd_literature/README.md), [`docs/asd_literature/parameters.md`](docs/asd_literature/parameters.md)). Parameters without universal literature consensus ($t_{\text{gel}}, k_{\text{gel}}, \alpha_{\text{wet}}, \sigma_{\text{tack}}, \sigma_{\text{eff}}, \Delta\theta_{\text{lub}}, \sigma_{\text{swell,max}}, S_{\text{poly}}, k_{\text{salt}}$) are exposed as explicit user-adjustable inputs.
 
-### 1. Weight-to-True-Volume Fraction & Log-Normal Particle Size Distribution
+### 1. Weight-to-True-Volume Fraction & Volume Particle-Size Distribution (PSD)
 
 Micro-CT phase occupancy and percolation depend on **true solid volume fraction** $\phi_i$, not weight fraction $w_i$:
 
 $$\phi_i = \frac{w_i / \rho_{t,i}}{\sum_j (w_j / \rho_{t,j})}$$
 
-where $\rho_{t,i}$ is component true (helium pycnometry) density ($\text{g/cm}^3$). For each component's particle size distribution $(D_{10}, D_{50}, D_{90})$, the log-normal parameters and skewness diagnostic are:
+where $\rho_{t,i}$ is component true (helium pycnometry) density ($\text{g/cm}^3$). Each component is modeled by a full **volume particle-size distribution** $F_{V,i}(d)$ rather than a single particle size:
 
-$$\mu_{\ln} = \ln(D_{50}), \qquad \sigma_{\ln} = \frac{\ln(D_{90}/D_{10})}{2.5631}, \qquad \mathcal{A}_{\text{PSD}} = \frac{\ln(D_{90}/D_{50})}{\ln(D_{50}/D_{10})}$$
+- **From $(D_{10}, D_{50}, D_{90})$ quantiles** — a piecewise (split) log-normal volume distribution matching all three quantiles exactly, even for skewed grades:
 
-Values of $\mathcal{A}_{\text{PSD}}$ outside $[0.70, 1.45]$ flag bimodal or skewed grades.
+$$\mu_i = \ln(D_{50,i}), \qquad \sigma_{-,i} = \frac{\ln(D_{50,i}/D_{10,i})}{1.2816}, \qquad \sigma_{+,i} = \frac{\ln(D_{90,i}/D_{50,i})}{1.2816}$$
 
-### 2. Micro-CT Homogeneity Assumption & Voxel-Scale Blend Mapping
+$$F_{V,i}(d) = \Phi\!\left(\frac{\ln d - \mu_i}{\sigma_{\pm,i}}\right), \qquad \mathcal{A}_{\text{PSD}} = \frac{\ln(D_{90,i}/D_{50,i})}{\ln(D_{50,i}/D_{10,i})}$$
 
-Conventional X-ray micro-CT resolves **pore vs. solid** ($\varepsilon_{\text{open}}, \varepsilon_{\text{closed}}$) but cannot chemically distinguish organic phases of similar attenuation (ASD polymer, MCC, HPMC, disintegrant). Solid components are therefore distributed **homogeneously** across solid voxels according to the ratio of median particle diameter to simulation voxel edge $D_{50,i}/\Delta x$:
+- **From actual measured PSD data** — uploaded or pasted laser-diffraction volume bins $\{(d_k, v_k)\}$ integrated directly on the empirical cumulative volume curve.
 
-- **Particle-resolved homogeneous domains** ($D_{50,i} \ge 1.4\,\Delta x$): seeded as spatially correlated Voronoi-like clusters inside the CT solid mask (`labels == 1`) matching exact volume-fraction quotas $\phi_i$.
-- **Sub-voxel homogenized effective medium** ($D_{50,i} < 1.4\,\Delta x$): carried uniformly inside every solid voxel as effective volume fractions (when all components fall below $1.4\,\Delta x$, every solid voxel represents a homogeneous effective-medium blend).
+### 2. Full Voxelized Micro-CT Tablet Basis & Continuous PSD Voxel Mapping
+
+Every prediction runs directly on the **full 3D voxelized micro-CT tablet** (loaded from a completed `tabpore` scan's segmented `viewer/labels_*.png` atlas or `labels.npy` with structure-preserving resampling that maintains tablet silhouette, open pores, and closed pores). Because conventional X-ray micro-CT resolves **pore vs. solid** ($\varepsilon_{\text{open}}, \varepsilon_{\text{closed}}$) without distinguishing organic excipients of similar attenuation, each component's solid volume splits continuously at the voxel Nyquist cutoff $d_{\text{res}} = 1.4\,\Delta x$:
+
+$$f_{\text{res},i}(\Delta x) = 1 - F_{V,i}(1.4\,\Delta x), \qquad f_{\text{sub},i}(\Delta x) = F_{V,i}(1.4\,\Delta x)$$
+
+$$\phi_{\text{res},i} = \phi_i\,f_{\text{res},i}, \qquad \phi_{\text{sub},i} = \phi_i\,f_{\text{sub},i}$$
+
+- **Resolved coarse tail** ($\phi_{\text{res},i}$, $d \ge 1.4\,\Delta x$): seeded inside CT solid voxels (`labels == 1`) as **polydisperse 3D particle domains** whose diameters are sampled directly from the upper tail of $F_{V,i}(d)$.
+- **Sub-voxel fines** ($\phi_{\text{sub},i}$, $d < 1.4\,\Delta x$): homogenized across the fine-matrix effective medium inside the CT solid mask.
 
 ### 3. Corrected 3D Site Percolation Threshold
 

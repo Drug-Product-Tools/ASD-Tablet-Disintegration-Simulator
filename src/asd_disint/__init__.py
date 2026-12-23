@@ -10,6 +10,8 @@ from .engine import (  # noqa: E402
     assign_homogeneous_phases,
     calibrate_k_gel,
     load_or_build_ct_volume,
+    load_tabpore_viewer_labels,
+    preview_ct_tablet,
     simulate_disintegration,
 )
 from .exemplar import EXEMPLARS, extract_structure_from_tabpore_run, preview_evaluate  # noqa: E402
@@ -24,6 +26,8 @@ from .parameters import (  # noqa: E402
     ParameterSpec,
     analyze_psd,
     default_parameter_values,
+    parse_empirical_psd,
+    psd_volume_distribution,
     render_parameters_markdown,
     weight_to_volume_fractions,
 )
@@ -45,7 +49,11 @@ __all__ = [
     "default_parameter_values",
     "extract_structure_from_tabpore_run",
     "load_or_build_ct_volume",
+    "load_tabpore_viewer_labels",
+    "parse_empirical_psd",
+    "preview_ct_tablet",
     "preview_evaluate",
+    "psd_volume_distribution",
     "render_parameters_markdown",
     "simulate_disintegration",
     "weight_to_volume_fractions",
