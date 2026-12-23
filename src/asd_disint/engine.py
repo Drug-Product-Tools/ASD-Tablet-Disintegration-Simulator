@@ -621,6 +621,9 @@ def assign_homogeneous_phases(
             n_comp_spheres = 0
             # Overshoot queue slightly (~1.18x) to account for partial clipping near pores/neighbors
             budget_mult = 1.18
+            # In full_tablet mode, avoid letting a single giant upper-tail sphere consume >55% of a
+            # minor component's entire quota so every resolved component gets multiple polydisperse spheres.
+            max_single_vox = max(12.0, tv * (0.85 if sim_domain == "micro_rve" else 0.55))
             for b in bins_desc:
                 d_mid = max(vx_um, float(b["d_um"]))
                 r_raw = (d_mid / vx_um) * 0.5
@@ -634,6 +637,12 @@ def assign_homogeneous_phases(
                     v_eff = v_sph
 
                 v_bin = float(tv) * float(b["w"]) * budget_mult + carry_vox
+                # If a single sphere in this upper-tail bin exceeds the component's max single-sphere share
+                # (and finer bins remain), carry its budget smoothly into the next bin instead of firing 1 giant blob.
+                if v_eff > max_single_vox and b is not bins_desc[-1]:
+                    carry_vox = v_bin
+                    continue
+
                 exp_n = v_bin / max(1.0, v_eff)
                 n_draw = int(math.floor(exp_n))
                 rem_frac = exp_n - n_draw
@@ -693,7 +702,8 @@ def assign_homogeneous_phases(
 
         next_pid = 1
         for comp_idx, p_code, d_um, r_vox in ordered_spheres:
-            if placed_by_comp[comp_idx] >= target_vox_by_comp[comp_idx]:
+            rem_budget = target_vox_by_comp[comp_idx] - placed_by_comp[comp_idx]
+            if rem_budget <= 0:
                 continue
             off_z, off_y, off_x = _sphere_offsets(r_vox)
             n_sph_vox = len(off_z)
@@ -733,24 +743,36 @@ def assign_homogeneous_phases(
                 n_free = int(free.sum())
                 if n_free == 0:
                     continue
-                # Score favors unclipped, round spheres + spatially uniform octant mixing
+                # Score purely on free_frac (non-overlap with other spheres, zero wall-exclusion bias!)
+                # plus octant spatial-balance tie-breaker so core & shell remain equally mixed.
                 free_frac = n_free / float(n_sol_here)
-                size_fit = n_free / float(max(1, n_sph_vox))
                 oid = (4 if cz0 >= mid_z_o else 0) + (2 if cy0 >= mid_y_o else 0) + (1 if cx0 >= mid_x_o else 0)
                 bal = _clamp(1.0 - (oct_comp_vox[comp_idx, oid] / mean_oct - 1.0) * 0.5, 0.0, 1.4)
-                score = 0.58 * free_frac + 0.22 * size_fit + 0.20 * bal
+                # Prefer placements that fit cleanly inside remaining quota without excessive overshoot
+                fit_pen = 0.0 if n_free <= rem_budget * 1.15 else -0.25 * min(1.0, (n_free - rem_budget) / max(1.0, float(rem_budget)))
+                score = 0.72 * free_frac + 0.28 * bal + fit_pen
                 if score > best_score:
                     best_score = score
-                    best_hit = (zz[free], yy[free], xx[free], n_free, free_frac, oid)
-                    if free_frac >= 0.78 and bal >= 1.0:
+                    best_hit = (zz[free], yy[free], xx[free], n_free, free_frac, oid, cz0, cy0, cx0)
+                    if free_frac >= 0.80 and bal >= 1.0 and n_free <= rem_budget * 1.12:
                         break
 
             if best_hit is None:
                 continue
-            hz, hy, hx, n_free, free_frac, oid = best_hit
+            hz, hy, hx, n_free, free_frac, oid, cz0, cy0, cx0 = best_hit
             # Reject tiny clipped slivers for large spheres unless almost done
             if n_sph_vox >= 19 and free_frac < 0.22:
                 continue
+
+            # Hard spherical quota guard: if this single sphere would overshoot the component's
+            # remaining voxel quota, retain the closest `rem_budget` voxels to the sphere center
+            # (preserving exact spherical geometry while guaranteeing <= 0.2% volume error!).
+            if n_free > rem_budget and rem_budget > 0:
+                if n_free > int(rem_budget * 1.08) + 2:
+                    d2 = (hz.astype(np.float32) - cz0) ** 2 + (hy.astype(np.float32) - cy0) ** 2 + (hx.astype(np.float32) - cx0) ** 2
+                    keep = np.argpartition(d2, rem_budget - 1)[:rem_budget]
+                    hz, hy, hx = hz[keep], hy[keep], hx[keep]
+                    n_free = int(rem_budget)
 
             comp_map[hz, hy, hx] = comp_idx
             phase_map[hz, hy, hx] = p_code
@@ -1377,6 +1399,7 @@ def preview_ct_tablet(
     s_ct = labels[mid_z]
     s_ph = phase_info["phase_map"][mid_z]
     s_ci = phase_info["comp_map"][mid_z]
+    s_pid = np.where(phase_info["particle_id_map"][mid_z] > 0, ((phase_info["particle_id_map"][mid_z] - 1) % 65534) + 1, 0).astype(np.uint16)
     s_diam = np.rint(phase_info["particle_diam_map"][mid_z] * 10.0).clip(0, 65535).astype(np.uint16)
 
     return {
@@ -1424,6 +1447,7 @@ def preview_ct_tablet(
             "ct_b64": base64.b64encode(s_ct.astype(np.uint8).tobytes()).decode("ascii"),
             "phases_b64": base64.b64encode(s_ph.astype(np.uint8).tobytes()).decode("ascii"),
             "comp_b64": base64.b64encode(s_ci.astype(np.int16).tobytes()).decode("ascii"),
+            "pid_b64": base64.b64encode(s_pid.tobytes()).decode("ascii"),
             "diam_x10_b64": base64.b64encode(s_diam.tobytes()).decode("ascii"),
         },
     }

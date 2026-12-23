@@ -685,6 +685,7 @@
     const ct = b64ToU8(ms.ct_b64);
     const phases = b64ToU8(ms.phases_b64);
     const compIdx = b64ToI16(ms.comp_b64);
+    const pidArr = ms.pid_b64 ? b64ToU16(ms.pid_b64) : null;
     const diamX10 = b64ToU16(ms.diam_x10_b64);
 
     // Weighted sub-voxel fines blend color
@@ -702,7 +703,7 @@
     const cellPx = Math.min(W / Math.max(nx, 1), H / Math.max(ny, 1));
     const ox = (W - nx * cellPx) * 0.5;
     const oy = (H - ny * cellPx) * 0.5;
-    const gap = cellPx >= 8 ? 0.55 : 0.15;
+    const gap = cellPx >= 10 ? 0.35 : 0.0;
 
     for (let y = 0; y < ny; y++) {
       for (let x = 0; x < nx; x++) {
@@ -723,6 +724,32 @@
         }
         ctx.fillRect(ox + x * cellPx, oy + y * cellPx, Math.max(1, cellPx - gap), Math.max(1, cellPx - gap));
       }
+    }
+
+    // Draw subtle inter-particle grain boundaries so individual 3D spheres remain visually distinct
+    // even when adjacent spheres share the same component color (e.g., percolating ASD spheres).
+    if (pidArr && cellPx >= 4) {
+      ctx.strokeStyle = 'rgba(7, 13, 23, 0.38)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let y = 0; y < ny; y++) {
+        for (let x = 0; x < nx; x++) {
+          const k = y * nx + x;
+          const p0 = pidArr[k];
+          if (p0 === 0) continue;
+          if (x + 1 < nx && pidArr[k + 1] > 0 && pidArr[k + 1] !== p0) {
+            const lx = ox + (x + 1) * cellPx;
+            ctx.moveTo(lx, oy + y * cellPx);
+            ctx.lineTo(lx, oy + (y + 1) * cellPx);
+          }
+          if (y + 1 < ny && pidArr[k + nx] > 0 && pidArr[k + nx] !== p0) {
+            const ly = oy + (y + 1) * cellPx;
+            ctx.moveTo(ox + x * cellPx, ly);
+            ctx.lineTo(ox + (x + 1) * cellPx, ly);
+          }
+        }
+      }
+      ctx.stroke();
     }
 
     // Adaptive physical scale bar (works from 0.5 µm RVEs up to 10 mm whole tablets!)
@@ -1010,6 +1037,11 @@
         </div>
       `;
     }).join('');
+    const maxD50 = Math.max(0, ...(ver.per_component || []).map((c) => Number(c.target_d50_um) || 0));
+    const boxUm = Number(pv?.structure?.rve_box_um) || 0;
+    const rveNote = (pv.sim_domain === 'micro_rve' && boxUm > 0 && boxUm < maxD50)
+      ? `<div style="font-size:11px;color:var(--warn-ink);padding-top:3px;border-top:1px dashed var(--rule)">ℹ RVE box (${boxUm} µm) is smaller than the coarsest particles (D50 = ${maxD50} µm), so large grains appear as partial cross-sections intersecting the sub-volume. Use larger Δx or Grid to fit many full coarse spheres, or micronized PSDs for 0.5–2 µm RVEs.</div>`
+      : '';
     box.innerHTML = `
       <div class="psd-verif-head">
         <span>3D Spherical PSD &amp; Mixing Check</span>
@@ -1020,6 +1052,7 @@
         </div>
       </div>
       <div class="psd-verif-rows">${rowsHtml}</div>
+      ${rveNote}
     `;
   }
 
@@ -1987,11 +2020,14 @@
       const origTxt = btn ? btn.textContent : '';
       if (btn) { btn.disabled = true; btn.textContent = 'Building 3D .zip…'; }
       try {
+        const expBody = state.result.sim_id
+          ? { sim_id: state.result.sim_id, payload: buildPayload() }
+          : { payload: buildPayload() };
         const resp = await fetch('/api/asd/export_3d', {
           method: 'POST',
           credentials: 'same-origin',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ payload: buildPayload(), result: state.result }),
+          body: JSON.stringify(expBody),
         });
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         const blob = await resp.blob();

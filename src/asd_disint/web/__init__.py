@@ -127,9 +127,14 @@ def api_ct_preview(handler, q):
 
 def api_simulate(handler, q):
     """Run the 3D micro-CT voxel CA disintegration simulation + knock-out ranking + Top-5 sensitivity."""
+    import uuid
+
     data = handler._body_json()
     data, labels_path, viewer_dir = _resolve_run_context(handler, data)
     result = simulate_disintegration(data, labels_path=labels_path, viewer_dir=viewer_dir)
+    sim_id = uuid.uuid4().hex[:12]
+    _cache_sim_result(sim_id, result)
+    result = dict(result, sim_id=sim_id)
     handler._json(result)
 
 
@@ -276,11 +281,26 @@ def api_convert_formulation(handler, q):
     })
 
 
+_SIM_CACHE: dict[str, dict[str, Any]] = {}
+_SIM_CACHE_ORDER: list[str] = []
+
+
+def _cache_sim_result(sim_id: str, result: dict[str, Any]) -> None:
+    _SIM_CACHE[sim_id] = result
+    _SIM_CACHE_ORDER.append(sim_id)
+    while len(_SIM_CACHE_ORDER) > 6:
+        old = _SIM_CACHE_ORDER.pop(0)
+        _SIM_CACHE.pop(old, None)
+
+
 def api_export_3d(handler, q):
     """Export the full 3D/4D simulation bundle (.zip: ParaView .pvd/.vti, ImageJ 4D TIFF, NumPy, CSV)."""
     data = handler._body_json()
     payload = data.get("payload") if isinstance(data.get("payload"), dict) else data
-    result = data.get("result")
+    sim_id = data.get("sim_id")
+    result = _SIM_CACHE.get(str(sim_id)) if sim_id else None
+    if result is None:
+        result = data.get("result")
     if not isinstance(result, dict) or not result.get("ca_3d"):
         payload, labels_path, viewer_dir = _resolve_run_context(handler, payload)
         result = simulate_disintegration(payload, labels_path=labels_path, viewer_dir=viewer_dir)
@@ -288,8 +308,9 @@ def api_export_3d(handler, q):
     zbytes = build_3d_export_zip(result, payload=payload)
     raw_name = str((result.get("structure") or {}).get("source_label") or "asd_disintegration")
     slug = re.sub(r"[^A-Za-z0-9._-]+", "_", raw_name).strip("_")[:48] or "asd_disintegration"
-    dx = (result.get("structure") or {}).get("sim_voxel_um") or 25
-    fname = f"{slug}_{int(round(float(dx)))}um_3d_simulation.zip"
+    dx = float((result.get("structure") or {}).get("sim_voxel_um") or 25.0)
+    dx_lbl = f"{dx:g}".replace(".", "p") if dx < 1.0 else f"{dx:g}"
+    fname = f"{slug}_{dx_lbl}um_3d_simulation.zip"
     handler._send(200, zbytes, "application/zip", {"Content-Disposition": f'attachment; filename="{fname}"'})
 
 
