@@ -1,13 +1,115 @@
 # ASD Tablet Disintegration Simulator
 
-**Predicts disintegration of amorphous solid dispersion (ASD) tablets. Built as an add-on to [`tabpore`](https://github.com/Drug-Product-Tools/Tablet_uCT_scan).**
+**Predicts disintegration mechanisms and kinetics of amorphous solid dispersion (ASD) tablets directly on top of X-ray micro-CT pore structures. Built as an add-on to [`tabpore`](https://github.com/Drug-Product-Tools/Tablet_uCT_scan).**
 
 > [!NOTE]
-> This repo started from `tabpore` (Tablet_uCT_scan). Its full history is kept, and `tabpore` is included unchanged in `src/tabpore/`.
-> The new simulator lives in `src/asd_disint/`, and its literature basis goes in [`docs/asd_literature/`](docs/asd_literature/).
+> This repository started from `tabpore` (`Tablet_uCT_scan`). Its full commit history is preserved and `tabpore` remains intact in `src/tabpore/`.
+> The ASD disintegration engine, literature parameter catalog, and web UI live in [`src/asd_disint/`](src/asd_disint/) and [`docs/asd_literature/`](docs/asd_literature/).
 > To pull in later `tabpore` updates: `git fetch upstream && git merge upstream/main`.
 
-**Status:** scaffold only. The disintegration models will be added from the literature review.
+### Quick Start (Local Browser App)
+
+```bash
+pip install -e .
+python -m tabpore app
+```
+
+Open the printed URL and click **Disintegration** in the top navigation bar (or open `/disintegration`).
+
+### 4-Step Desktop Workflow
+
+1. **Formulation & Voxels (`1`)** — Choose a completed `tabpore` micro-CT scan (or a built-in validation exemplar: Ghanizadeh Tabriz et al. 2023 Scan A / Scan B, or the 5-component 66% HPMC ASD benchmark), pick the simulation voxel size $\Delta x \in \{10, 25, 50, 100\}\ \mu\text{m}$, build your formulation ($w\% \to \text{true } v\%$), and inspect the live 2D **Voxel-Scale Homogeneous Blend** preview.
+2. **Component Params & Run (`2`)** — Click each added component (or *Tablet Matrix, Medium & Endpoint*) to edit only its relevant physics parameters (shaded green literature bands where quantified; `User input` sliders where literature values are open), then click **▶ Run 3D Disintegration Simulation**.
+3. **Results & Top-5 Levers (`3`)** — Inspect the interactive 3D micro-CT voxel CA cutaway (toggle **Disintegration states** vs **Homogeneous blend**), synced 4-curve kinetics plot, **What limits disintegration** knock-out bottleneck ranking (primary output), uncalibrated disintegration time range (secondary output), and the auto-ranked **Top 5 Highest-Impact Parameters** with one-click re-run.
+4. **Compare & Calibrate (`4`)** — Pin scenarios side by side (including 1-click *Scan A vs Scan B + Rescued* benchmark) and run **Phase 2 USP ⟨701⟩ calibration** to fit the open gel growth constant $k_{\text{gel}}$ to a single measured disintegration time.
+
+---
+
+## Governing Equations & 3D Voxel CA Methods
+
+All equations implemented in [`src/asd_disint/engine.py`](src/asd_disint/engine.py) and [`src/asd_disint/parameters.py`](src/asd_disint/parameters.py) follow our literature synthesis ([`docs/asd_literature/README.md`](docs/asd_literature/README.md), [`docs/asd_literature/parameters.md`](docs/asd_literature/parameters.md)). Parameters without universal literature consensus ($t_{\text{gel}}, k_{\text{gel}}, \alpha_{\text{wet}}, \sigma_{\text{tack}}, \sigma_{\text{eff}}, \Delta\theta_{\text{lub}}, \sigma_{\text{swell,max}}, S_{\text{poly}}, k_{\text{salt}}$) are exposed as explicit user-adjustable inputs.
+
+### 1. Weight-to-True-Volume Fraction & Log-Normal Particle Size Distribution
+
+Micro-CT phase occupancy and percolation depend on **true solid volume fraction** $\phi_i$, not weight fraction $w_i$:
+
+$$\phi_i = \frac{w_i / \rho_{t,i}}{\sum_j (w_j / \rho_{t,j})}$$
+
+where $\rho_{t,i}$ is component true (helium pycnometry) density ($\text{g/cm}^3$). For each component's particle size distribution $(D_{10}, D_{50}, D_{90})$, the log-normal parameters and skewness diagnostic are:
+
+$$\mu_{\ln} = \ln(D_{50}), \qquad \sigma_{\ln} = \frac{\ln(D_{90}/D_{10})}{2.5631}, \qquad \mathcal{A}_{\text{PSD}} = \frac{\ln(D_{90}/D_{50})}{\ln(D_{50}/D_{10})}$$
+
+Values of $\mathcal{A}_{\text{PSD}}$ outside $[0.70, 1.45]$ flag bimodal or skewed grades.
+
+### 2. Micro-CT Homogeneity Assumption & Voxel-Scale Blend Mapping
+
+Conventional X-ray micro-CT resolves **pore vs. solid** ($\varepsilon_{\text{open}}, \varepsilon_{\text{closed}}$) but cannot chemically distinguish organic phases of similar attenuation (ASD polymer, MCC, HPMC, disintegrant). Solid components are therefore distributed **homogeneously** across solid voxels according to the ratio of median particle diameter to simulation voxel edge $D_{50,i}/\Delta x$:
+
+- **Particle-resolved homogeneous domains** ($D_{50,i} \ge 1.4\,\Delta x$): seeded as spatially correlated Voronoi-like clusters inside the CT solid mask (`labels == 1`) matching exact volume-fraction quotas $\phi_i$.
+- **Sub-voxel homogenized effective medium** ($D_{50,i} < 1.4\,\Delta x$): carried uniformly inside every solid voxel as effective volume fractions (when all components fall below $1.4\,\Delta x$, every solid voxel represents a homogeneous effective-medium blend).
+
+### 3. Corrected 3D Site Percolation Threshold
+
+Continuous ASD polymer gel locking requires a spanning polymer backbone across the 3D solid network. Rather than using Leuenberger compaction relative density ($\rho_c \approx 0.44\text{--}0.60$), the engine checks **direct 3D 6-connected spanning** on the generated ASD voxel map and references the 3D simple-cubic site percolation threshold $p_c \approx 0.3116$ (overlapping continuum spheres $\approx 0.2895$):
+
+$$f_{\text{perc}} = \begin{cases} 1, & \text{ASD spans 3D lattice or } \phi_{\text{ASD}} \ge p_c \\ \max\!\left(0.12,\ (\phi_{\text{ASD}} / p_c)^2\right), & \text{otherwise} \end{cases}$$
+
+### 4. Capillary Water Ingress (Young–Laplace, Kozeny–Carman & Modified Washburn)
+
+Capillary driving pressure across an open pore throat of effective radius $R_e$ and Poiseuille/Darcy permeability follow:
+
+$$\Delta P_c = \frac{2 \gamma \cos\theta_{\text{eff}}}{R_e}, \qquad K(\varepsilon) = \frac{\varepsilon^3}{c\, S_v^2 (1-\varepsilon)^2}$$
+
+where $\theta_{\text{eff}} = \mathrm{clip}\!\left(\theta_0 + \Delta\theta_{\text{lub}}\mathbf{1}_{\phi_{\text{lub}}>0},\ 5^\circ,\ 89^\circ\right)$. Accounting for open porosity $\varepsilon_{\text{open}}$, sub-voxel porosity $\varepsilon_{\text{sub}}$ ($\varepsilon_{\text{eff}} = \varepsilon_{\text{open}} + 0.35\,\varepsilon_{\text{sub}}$), pore tortuosity $\tau$, soluble filler channel opening ($1 + 2.8\,\phi_{\text{sol}}$), and pore connectivity drag $f_{\text{conn}} = (0.22 / \varepsilon_{\text{open}})^{1.45}$, the core wicking timescale is:
+
+$$D_w = \frac{\varepsilon_{\text{eff}}}{\tau^2}\,\frac{\gamma R_e \cos\theta_{\text{eff}}}{2 \eta_w}\,(1 + 2.8\,\phi_{\text{sol}}), \qquad t_{\text{wick,0}} \propto \frac{L_{1/2}^2}{D_w}\,f_{\text{conn}}$$
+
+Gel-induced viscosity drag slows wicking via $t_{\text{wick,eff}} = t_{\text{wick,0}}\left[1 + 1.55\,f_{\text{gel}}\log_{10}(\eta_{\text{gel}}/\eta_w + 1)\right]$, shifting the anomalous wetting front $L(t) = k t^m$ from Darcy ($m \approx 0.50$) toward Case II gel-relaxation control ($m \to 1.0$).
+
+### 5. Polymer Gel Layer Growth & Pore Throat Sealing
+
+Upon water arrival ($t > t_{\text{wet}}(\mathbf{x}) + t_{\text{gel}}$), hydrated ASD polymer voxels grow a viscous gel front diffusively:
+
+$$\delta_{\text{gel}}(\mathbf{x}, t) = k_{\text{gel,eff}}\sqrt{\max\!\left(0,\ t - t_{\text{wet}}(\mathbf{x}) - t_{\text{gel}}\right)}, \qquad k_{\text{gel,eff}} = k_{\text{gel}}\,(1 - S_{\text{salt}})\,f_{\text{perc}}$$
+
+An open pore throat of local inscribed radius $R_{\text{throat}}(\mathbf{x})$ transitions to `GEL_BLOCKED_PORE` when $\delta_{\text{gel}} \ge 0.45\,R_{\text{throat}}$. The macroscopic competition between pore sealing and wicking is summarized by the dimensionless **Gel/Wicking ratio**:
+
+$$t_{\text{seal}} = t_{\text{gel}} + \left(\frac{R_e}{1.4\,k_{\text{gel,eff}}}\right)^2, \qquad \frac{G}{W} = \frac{t_{\text{wick,0}}}{t_{\text{seal}}}, \qquad f_{\text{gel}} = f_{\text{perc}}\left(1 - e^{-1.05\,G/W}\right)(1 - 0.85\,S_{\text{salt}})$$
+
+### 6. Salt Dissolution & Hofmeister Salting-Out Gel Suppression
+
+Kosmotropic salts (e.g., $\text{KCl}, \text{NaCl}, \text{Na}_2\text{SO}_4$) dissolve rapidly following Nernst–Brunner kinetics ($dC/dt = k_{\text{salt}}(C_s - C)$) and depress the polymer cloud point linearly with Hofmeister slope $\alpha_H = dT_{\text{cp}}/dc_{\text{salt}}$ ($\text{K/M}$, e.g. $-20.6\ \text{K/M}$ for $\text{Cl}^-$, $-72.9\ \text{K/M}$ for $\text{SO}_4^{2-}$):
+
+$$\Delta T_{\text{cp}} = \alpha_H\, c_{\text{salt}}$$
+
+Combined with the user-adjustable polymer salt sensitivity $S_{\text{poly}}$ (1.0 for HPMC, configurable for PVPVA/HPMCAS/HPC), the resulting salting-out gel suppression factor is:
+
+$$S_{\text{salt}} = \mathrm{clip}\!\left(1 - \exp\!\left[-18\,\phi_{\text{salt}}\,S_{\text{poly}}\left(0.45 + 0.55\,\frac{\max(0,-\alpha_H)}{25}\right)\sqrt{\frac{k_{\text{salt}}}{18}}\right],\ 0,\ 0.92\right)$$
+
+### 7. Swelling Stress, Dry-to-Wet Cohesion & Fracture Margin
+
+Dry tablet tensile strength (Fell–Newton / Rumpf scaling $\sigma_t = 2F/(\pi D h)$) degrades upon wetting while hydrated ASD gel adds polymer tack:
+
+$$\sigma_{\text{coh,wet}} = \sigma_{t,\text{dry}}\,\alpha_{\text{wet}}\,(1 - 0.55\,\phi_{\text{sol}}) + \sigma_{\text{tack}}\,\phi_{\text{ASD}}^{1.5}\,(1 - 0.7\,S_{\text{salt}})$$
+
+Disintegrant swelling follows Schott second-order kinetics ($t/Q(t) = A + t/Q_{\max}$) with Weibull disintegration force development $F(t)/F_\infty = 1 - \exp\!\left(-(t/\tau_d)^{\beta}\right)$ ($\beta = 1.35$). Peak swelling stress is dampened by gel locking ($1 - 0.76\,f_{\text{gel}}$) and assisted by acidic bicarbonate effervescence ($\text{pH} < 4.5$):
+
+$$\sigma_{\text{swell}} = \sigma_{\text{swell,max}}\left(\frac{\phi_{\text{dis}}}{0.035}\right)^{0.85}\sqrt{\frac{Q_{\max}}{6}}\,(1 - 0.76\,f_{\text{gel}}), \qquad M_\sigma = \frac{\sigma_{\text{swell}} + \sigma_{\text{eff}}}{\sigma_{\text{coh,wet}}}$$
+
+- **$M_\sigma \ge 1$**: rapid **crack-driven fragmentation** once wicking activates interior disintegrant pockets.
+- **$M_\sigma < 1$**: slow **surface erosion / gel-locked** breakdown governed by gel viscosity barrier and solid consolidation.
+
+### 8. 3D Connected-Fragment Endpoint, Knock-Out Ranking & Calibration
+
+At each CA timestep, 3D 6-connected components of intact solid voxels are sized by equivalent sphere diameter:
+
+$$D_{\max}(t) = \left(\frac{6\,N_{\max}(t)\,V_{\text{vox}}}{\pi}\right)^{1/3}$$
+
+Disintegration completes when $D_{\max}(t) \le D_{\text{mesh}}$ (USP ⟨701⟩ default $2.0\ \text{mm}$) or detached solid mass reaches the user threshold. **Mechanism bottleneck shares** are computed by one-at-a-time knock-out runs (disabling gel sealing, setting instant wicking, zeroing wet cohesion, or applying supercritical swelling):
+
+$$\text{Share}_m = \frac{\max\!\left(0,\ t_{\text{base}} - t_{\text{KO},m}\right)}{\sum_j \max\!\left(0,\ t_{\text{base}} - t_{\text{KO},j}\right)} \times 100\%$$
+
+In **Phase 2 calibration**, a single experimental USP disintegration time $t_{\text{USP}}$ is matched by minimizing $|t_{\text{sim}}(k_{\text{gel}}) - t_{\text{USP}}|$ over $k_{\text{gel}} \in [0.1, 20]\ \mu\text{m/s}^{1/2}$.
 
 ---
 

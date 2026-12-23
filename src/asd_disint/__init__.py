@@ -6,6 +6,12 @@ tabpore's micro-CT outputs (porosity, open/closed pore network, water ingress).
 
 __version__ = "0.1.0"
 
+from .engine import (  # noqa: E402
+    assign_homogeneous_phases,
+    calibrate_k_gel,
+    load_or_build_ct_volume,
+    simulate_disintegration,
+)
 from .exemplar import EXEMPLARS, extract_structure_from_tabpore_run, preview_evaluate  # noqa: E402
 from .parameters import (  # noqa: E402
     EXCIPIENT_PRESETS,
@@ -14,6 +20,7 @@ from .parameters import (  # noqa: E402
     PARAMETER_MAP,
     PARAMETERS,
     PERCOLATION_REFS,
+    ROLE_PARAM_KEYS,
     ParameterSpec,
     analyze_psd,
     default_parameter_values,
@@ -30,11 +37,16 @@ __all__ = [
     "PARAMETER_MAP",
     "PARAMETERS",
     "PERCOLATION_REFS",
+    "ROLE_PARAM_KEYS",
     "ParameterSpec",
     "analyze_psd",
+    "assign_homogeneous_phases",
+    "calibrate_k_gel",
     "default_parameter_values",
     "extract_structure_from_tabpore_run",
+    "load_or_build_ct_volume",
     "preview_evaluate",
     "render_parameters_markdown",
+    "simulate_disintegration",
     "weight_to_volume_fractions",
 ]

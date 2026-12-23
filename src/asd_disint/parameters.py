@@ -433,6 +433,26 @@ PARAMETERS: tuple[ParameterSpec, ...] = (
 
 PARAMETER_MAP: dict[str, ParameterSpec] = {p.key: p for p in PARAMETERS}
 
+# Per-component parameter mapping: clicking a component on Setup Page 2 displays ONLY its relevant levers.
+ROLE_PARAM_KEYS: dict[str, tuple[str, ...]] = {
+    "asd_polymer": (
+        "t_gel_s",
+        "k_gel_um_s05",
+        "gel_visc_ratio",
+        "contact_angle_deg",
+        "asd_wet_tack_mpa",
+        "salt_sensitivity",
+    ),
+    "filler_insoluble": ("contact_angle_deg", "subvoxel_porosity"),
+    "filler_soluble": ("contact_angle_deg", "wet_dry_ratio"),
+    "disintegrant": ("swelling_ratio", "tau_d_s", "sigma_swell_max_mpa"),
+    "salt_kosmotropic": ("hofmeister_slope", "salt_dissolution_rate"),
+    "salt_effervescent": ("hofmeister_slope", "salt_dissolution_rate", "effervescent_stress_mpa"),
+    "salt_chaotropic": ("hofmeister_slope", "salt_dissolution_rate"),
+    "lubricant": ("lubricant_theta_delta",),
+    "_tablet_medium": ("dry_tensile_mpa", "wet_dry_ratio", "surface_tension_mNm", "subvoxel_porosity"),
+}
+
 
 # ── Percolation reference thresholds (corrected) ─────────────────────────────
 PERCOLATION_REFS: dict[str, Any] = {
