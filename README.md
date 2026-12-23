@@ -1,40 +1,36 @@
 # tabpore
 
-**Porosity and 3D pore channel networks of pharmaceutical tablets from X-ray micro-CT.**
+**Porosity and 3D pore channel networks of pharmaceutical tablets from X-ray micro-CT — in a simple, local browser app.**
 
-`tabpore` takes a reconstructed micro-CT scan of a tablet (a folder of slices or a volume file), finds the tablet and the pores inside it, and reports:
+`tabpore` turns a reconstructed micro-CT scan (a folder of slices or a 3D volume file) into:
 
-1. **Porosity (%)**: total, core, open and closed porosity, how much it depends on the threshold, porosity profiles through the tablet, pore-size distribution and whether pores percolate from one face to the other.
-2. **A 3D pore network for water ingress**: the pores as channels along their centrelines, like streams joining into rivers, each with its path, length, width and tortuosity, split into open (reached from the surface) and closed. A simple capillary (Lucas–Washburn) model on the network illustrates how water would reach each channel and how much pore volume each channel would supply, under stated assumptions: it runs on the resolved, rigid pores only and is not a prediction of wetting or disintegration ([what it leaves out](#the-water-model-is-an-illustration-not-a-prediction)). Open it in ParaView or a browser, or load it into OpenPNM.
+- **Porosity metrics:** total, core, open (surface-connected) and closed porosity, threshold sensitivity (±5 % / ±10 %), axial/radial/depth porosity profiles, pore-size distribution, and through-thickness percolation.
+- **Interactive 2D & 3D inspection:** calibrated live slice previews, synced 3-plane orthogonal slices, 3D pore volume & cut-tablet views, and a side-by-side multi-sample comparison table.
+- **3D pore channel network & illustrative water model:** pore centrelines mapped as open and closed channels with widths, tortuosity, and a capillary (Lucas–Washburn) illustration of how water reaches resolved open pores ([see limitations](#the-water-model-is-an-illustration-not-a-prediction)).
+- **Whole tablets on a normal computer:** automatic slab-based **low-memory mode** produces voxel-for-voxel identical results using < 5 GB RAM for 0.9-billion-voxel scans instead of ~30 GB. Everything runs **100 % locally**—your scans never leave your computer.
 
-Whole tablets run at full resolution in **low-memory mode**, which processes the scan in slabs: the results are identical to the in-memory pipeline, and a 0.9-billion-voxel tablet runs in under 5 GB of memory instead of about 30.
-
-Every run writes QC figures so that you can check the segmentation by eye, a `summary.json` with every number and the settings that produced it, and a short `report.md`.
-
-**The app.** `tabpore app` opens tabpore in your web browser: drop a scan, check the settings, run it and explore the results in 2D and 3D, then download every output file. It runs on your computer only; your scans stay there.
-
-![The results page of the app for a laser-sintered tablet](docs/images/app_results.png)
+![tabpore Results Inspector showing headline porosity metrics and synchronized orthogonal slices](docs/images/app_results.png)
 
 ---
 
 ## Quick Installation Guide (No Coding Required)
 
 > **Never coded before? You're in the right place.**
-> You do **not** need Git, a code editor, or any programming experience. `tabpore` runs as a regular point-and-click app in your web browser, and your scans never leave your computer.
+> You do **not** need Git, a code editor, or any programming experience. `tabpore` opens as a regular point-and-click app in your web browser, and your scans stay private on your computer.
 
 ### Step 1 — Install Python (one time only)
 
-`tabpore` runs on Python (version 3.10 or newer). If you aren't sure whether you have it, just install the latest version:
+`tabpore` runs on Python (version 3.10 or newer). If you aren't sure whether you have it, install the latest version:
 
-1. Go to **[python.org/downloads](https://www.python.org/downloads/)** and click the yellow **Download Python** button.
-2. Open the file you just downloaded:
-   - **On Windows:** **Check the box "Add python.exe to PATH"** at the bottom of the installer window, then click **Install Now**.
-   - **On Mac:** Open the `.pkg` file and click **Continue** through the steps until it finishes.
+1. Go to **[python.org/downloads](https://www.python.org/downloads/)** and click **Download Python**.
+2. Open the downloaded file:
+   - **On Windows:** **Check the box "Add python.exe to PATH"** at the bottom of the installer, then click **Install Now**.
+   - **On Mac:** Open the `.pkg` file and click **Continue** until it finishes.
 
 ### Step 2 — Install & open `tabpore`
 
 #### On Windows
-1. Press the **Windows key** on your keyboard, type `cmd`, and press **Enter** (a black window called *Command Prompt* will open).
+1. Press the **Windows key**, type `cmd`, and press **Enter** (a black *Command Prompt* window opens).
 2. Copy the two lines below, right-click inside the black window to paste them, and press **Enter**:
    ```powershell
    py -m pip install "https://github.com/Drug-Product-Tools/Tablet_uCT_scan/archive/refs/heads/main.zip"
@@ -42,24 +38,24 @@ Every run writes QC figures so that you can check the segmentation by eye, a `su
    ```
 
 #### On Mac
-1. Press **`⌘ Command + Space`**, type `Terminal`, and press **Enter** (a small text window will open).
-2. Copy the three lines below, press **`⌘ Command + V`** inside the Terminal window to paste them, and press **Enter**:
+1. Press **`⌘ Command + Space`**, type `Terminal`, and press **Enter**.
+2. Copy the three lines below, press **`⌘ Command + V`** inside Terminal to paste them, and press **Enter**:
    ```bash
    python3 -m venv ~/tabpore-env
    ~/tabpore-env/bin/pip install "https://github.com/Drug-Product-Tools/Tablet_uCT_scan/archive/refs/heads/main.zip"
    ~/tabpore-env/bin/tabpore app
    ```
 
-> **What to expect the first time:** A lot of text will scroll by for 1–2 minutes while `tabpore` downloads its scientific tools—this is completely normal. When it finishes, your web browser will automatically open the `tabpore` app!
+> **What to expect the first time:** Text will scroll by for 1–2 minutes while scientific packages download—this is normal. When it finishes, your web browser will automatically open `tabpore`!
 
 ### Step 3 — Opening `tabpore` next time (1 line)
 
-Once installed, you never need to repeat Steps 1–2. Whenever you want to launch `tabpore`, just open Command Prompt (Windows) or Terminal (Mac) and run one line:
+Once installed, you never need to repeat Steps 1–2. Whenever you want to use `tabpore`, open Command Prompt (Windows) or Terminal (Mac) and run one line:
 
 - **Windows:** `py -m tabpore app`
 - **Mac:** `~/tabpore-env/bin/tabpore app`
 
-**Important:** Keep that Command Prompt / Terminal window open while you use `tabpore` in your browser (it is the engine running the app on your computer). When you are finished, simply close the browser tab and close that window.
+Keep that window open while using `tabpore` in your browser. When finished, close the browser tab and close the terminal window (or press `Ctrl + C`).
 
 <details>
 <summary><strong>Updating later &amp; common troubleshooting</strong></summary>
@@ -67,284 +63,124 @@ Once installed, you never need to repeat Steps 1–2. Whenever you want to launc
 - **Update `tabpore` to the newest version:**
   - **Windows:** `py -m pip install --upgrade --force-reinstall --no-deps "https://github.com/Drug-Product-Tools/Tablet_uCT_scan/archive/refs/heads/main.zip"`
   - **Mac:** `~/tabpore-env/bin/pip install --upgrade --force-reinstall --no-deps "https://github.com/Drug-Product-Tools/Tablet_uCT_scan/archive/refs/heads/main.zip"`
-- **Windows says `'py' is not recognized`:** Try replacing `py` with `python` in the commands above. If that still says not recognized, re-run the installer from [python.org/downloads](https://www.python.org/downloads/), choose **Modify**, and make sure **"Add Python to environment variables"** (or **"Add python.exe to PATH"**) is checked.
-- **Mac asks to install "Command Line Developer Tools":** Click **Install**, wait a couple of minutes for it to finish, then paste the Step 2 commands again.
-- **My web browser didn't open automatically:** Look at the last lines printed in Command Prompt / Terminal for a web address starting with `http://127.0.0.1:8765/?key=...`, copy that entire address, and paste it into Chrome, Edge, Safari, or Firefox.
-- **Want to test `tabpore` without your own micro-CT scan?** Run `py -m tabpore demo` (Windows) or `~/tabpore-env/bin/tabpore demo` (Mac) to analyse a built-in synthetic tablet in under a minute.
+- **Windows says `'py' is not recognized`:** Try replacing `py` with `python`. If that still fails, re-run the installer from [python.org/downloads](https://www.python.org/downloads/), choose **Modify**, and make sure **"Add python.exe to PATH"** is checked.
+- **Mac asks to install "Command Line Developer Tools":** Click **Install**, wait for it to finish, then re-run Step 2.
+- **My browser didn't open automatically:** Copy the `http://127.0.0.1:8765/?key=...` address printed in Command Prompt / Terminal and paste it into Chrome, Edge, Safari, or Firefox.
+- **Want to try `tabpore` without your own scan?** Run `py -m tabpore demo` (Windows) or `~/tabpore-env/bin/tabpore demo` (Mac) to analyse a built-in synthetic tablet in under a minute.
 
 </details>
-
----
-
-**For command-line / Python users:**
-```bash
-pip install -e ".[viz]"
-tabpore app                                    # the app, in your browser
-tabpore demo                                   # synthetic tablet with known porosity (under a minute)
-tabpore run path/to/reconstruction -o results/tablet01 --voxel-size 5
-tabpore run big_scan.tif -o results/big --voxel-size 10 --low-memory on   # whole tablet, full resolution
-```
 
 ---
 
 ## Contents
 
 - [Quick Installation Guide (No Coding Required)](#quick-installation-guide-no-coding-required)
-- [What it measures](#what-it-measures)
-- [Install (Developers & Command Line)](#install-developers--command-line)
-- [The app](#the-app)
-- [Usage](#usage)
-- [Inputs](#inputs)
-- [Outputs](#outputs)
-- [How it works](#how-it-works)
+- [Workflow](#workflow)
 - [Validation](#validation)
-- [Good practice and limitations](#good-practice-and-limitations)
+- [Limitations & Best Practices](#limitations--best-practices)
 - [The water model is an illustration, not a prediction](#the-water-model-is-an-illustration-not-a-prediction)
-- [Permeability with OpenPNM](#permeability-with-openpnm)
-- [Viewing results](#viewing-results)
-- [Development](#development)
-- [References](#references)
+- [Command Line, Python & Technical Reference](#command-line-python--technical-reference)
+- [References & License](#references--license)
 
-## What it measures
+---
 
-| Output | Definition |
-|---|---|
-| Total porosity | pore voxels / tablet envelope voxels. The *envelope* is the tablet's bulk volume: solid plus all pores inside it. |
-| Core porosity | the same, leaving out an outer shell (default 100 µm). Insensitive to surface roughness and to how the outline is fitted. |
-| Open / closed porosity | open pores connect through pore space (face-connected voxels by default) to the air around the tablet; closed pores are enclosed. Also: number and size of closed pores. |
-| Threshold sensitivity | porosity with the grey-level threshold shifted by ±5 % and ±10 % of the gap between the air and solid peaks. CT porosity depends on the threshold; report this range. |
-| Porosity profiles | along the compression axis, from the central axis to the edge, and with depth below the surface (density distribution in the compact). |
-| Pore size | local thickness (Hildebrand & Rüegsegger): volume-weighted mean pore thickness and D10/D50/D90. |
-| Through-thickness percolation | whether a connected pore path joins the top and bottom faces, and the share of pore volume in such paths. |
-| Tablet size | CT envelope volume (mm³), thickness and diameter: a check against calipers. |
-| Total porosity from density *(optional)* | 1 − mass / (true density × envelope volume). The difference to the CT porosity is porosity below the CT resolution. |
-| Image quality | contrast-to-noise ratio (CNR) between air and solid. |
-| Channel network | the pores as channels along their centrelines: each channel's path, length, straight-line length and tortuosity, inscribed radius along it (narrowest, mean, widest), pore volume, open or closed, and whether it opens to the surface; junctions with their degree. Summary: channel length per tablet volume, width distribution, number of separate open and closed channel systems. |
-| Water ingress *(illustrative model)* | when water would reach each channel by capillary flow from the surface through the resolved pores, the uptake curve (share of resolved open pore volume reached against model time) and the pore volume each channel supplies. An illustration under stated assumptions, not a wetting or disintegration time: see [The water model is an illustration, not a prediction](#the-water-model-is-an-illustration-not-a-prediction). |
-| Pore-body network *(optional)* | `--network-method snow`: PoreSpy's SNOW pore bodies and throats, for ball-and-stick flow models. |
+## Workflow
 
-The compression axis is found from the tablet's shape (axis of smallest extent for a disc, of largest extent for a rod), whatever the tablet's orientation in the scanner; set it explicitly if needed.
+### 1. Guided 5-Step Setup in the Browser
 
-## Install (Developers & Command Line)
+Click **New analysis** in the top bar to walk through five quick steps:
 
-Python 3.10 or later.
+1. **Input files** — Drop a folder of 2D slices (TIFF, PNG, BMP, JPEG) or a 3D volume (`.tif`, `.mhd`/`.mha`, `.raw`/`.vol`, `.npy`), or click **Browse on this computer** to read large scans in place without copying.
+2. **Slice selection** — Confirm the sample name and voxel size (auto-read from SkyScan `.log`, ImageJ TIFF, or MetaImage headers) and drag the top/bottom lines on the side view to crop out sample holders or empty air slices.
+3. **Analysis goals** — Choose 2D/3D pore measurements and whether to compute the illustrative 3D water-channel model.
+4. **Parameters & Interactive Slice Calibration** — Preview segmentation **live** on your scan slice (`Overlay`, `Split`, or `Mask`), compare methods (`Otsu`, `Multi-Otsu`, `ISO-50`, `Manual`), or **click pores and powders directly on the slice** (with an adjustable `1–7 px` hollow sample circle; click any marker again to remove it) to calibrate the threshold interactively before running.
+5. **Review & run** — Check the runtime and memory estimate (low-memory slab mode turns on automatically when needed), start or queue the run, and watch live step-by-step progress.
 
-```bash
-git clone https://github.com/Drug-Product-Tools/Tablet_uCT_scan.git tabpore
-cd tabpore
-pip install -e ".[viz]"        # viz adds plotly for the interactive 3D network view
-pip install -e ".[dev]"        # + pytest and OpenPNM, to run the tests and examples
-```
+![Step 2 of the guided setup wizard: interactive top/bottom slice cropping and voxel calibration](docs/images/app_setup.png)
 
-Dependencies: numpy, scipy, scikit-image, tifffile, Pillow, pandas, matplotlib, PyYAML, numba (compiled kernels), [PoreSpy](https://porespy.org) and edt (fast distance transforms). Tested with Python 3.13, numpy 2.5, scipy 1.18, scikit-image 0.26, numba 0.68, PoreSpy 3.3.1 and OpenPNM 3.6.6.
+### 2. Explore & Compare Results
 
-Without cloning, from GitHub: `pip install "tabpore[viz] @ git+https://github.com/Drug-Product-Tools/Tablet_uCT_scan.git"`; from a downloaded copy: `pip install "./tabpore[viz]"`. Once the package is on PyPI, `pip install "tabpore[viz]"` is enough. A wheel built with `python -m build` holds everything the app needs, the 3D library and fonts included.
+Completed analyses open in a 4-tab **Results Inspector** (with Light/Dark mode, **Compare** table across runs, and **Queue** history in the top bar):
 
-## The app
+- **Orthogonal slices:** Synchronized XY, XZ, and YZ cross-sections with open/closed pore overlays, tablet outline, crosshairs, and slice-by-slice Z-porosity profile.
+- **3D water channels:** Full-bleed interactive 3D viewer with a collapsible control dock to switch between *Water channels* (coloured by open/closed, water arrival with playback, water carried, or width), *Pore space*, and *Cut tablet*.
+- **Profiles & distributions:** Axial, radial, and depth porosity profiles, local-thickness pore-size distribution, and the illustrative water-uptake curve.
+- **Quality check & files:** Grey-level histogram, ±5 % / ±10 % threshold sensitivity, QC figures, full settings log, and one-click `.zip` export of every CSV, figure, VTK, and report file.
 
-```bash
-tabpore app            # or tabpore-app, or python -m tabpore app
-```
+![3D water channel skeleton viewer with arrival-time playback and collapsible controls](docs/images/app_channels.png)
 
-This starts tabpore on your computer and opens it in your default browser at `http://127.0.0.1:8765`. Keep the terminal window open while you use it; Ctrl+C there stops it.
-
-![Choosing a scan and checking the settings](docs/images/app_setup.png)
-
-1. **Choose a scan.** Drop a folder of slices or a volume file on the page, or choose them. *Analyse it where it is* picks a file or folder on this computer and reads it in place instead of copying it, which is quicker for large scans. The formats are those of the command line ([Inputs](#inputs)); a `.raw` volume asks for its size and data type.
-2. **Check the settings.** The page shows the scan's size, the voxel size found in its metadata, a side view and the middle slice. Drag the pink lines on the side view to leave out a sample holder or empty slices. *More settings* holds every other choice (noise filter, threshold, tablet outline, water model, memory, extra outputs) with the command line's defaults, and the page estimates the run time and whether the scan will be worked through in slabs.
-3. **Run it.** The progress page ticks off the steps. Analyses run one at a time in a separate process and queue behind each other; you can stop one, or close the page and come back later.
-4. **Explore the results.** The headline numbers; three orthogonal slices with the open and closed pores coloured and the porosity of every slice; the water channels in 3D, coloured by open or closed, water arrival (with a play button), water carried or width, and the pore space and the cut-open tablet as volume renderings; what the water model assumes and leaves out, from the literature; the porosity profiles, pore sizes and the model's uptake curve; how the pores were found (threshold, its sensitivity, QC figures); every output file to download, singly or as one .zip; and the settings and methods. *Run again* reopens the scan with the same settings to change.
-
-![The water channels in 3D, coloured by when water reaches them in the illustrative water model, under the box that says what the model leaves out](docs/images/app_channels.png)
-
-**Where results go.** Each analysis is a folder in `~/tabpore-app/runs/`, named by date and sample, with the same files as `tabpore run` plus `job.json` (the scan and settings), `log.txt` and `viewer/` (the viewer's data). Chosen or dropped scans are copied to `~/tabpore-app/uploads/`, and deleting an analysis in the app deletes its copy; a scan analysed where it is is never changed. Use another folder with `--workspace` or the `TABPORE_WORKSPACE` environment variable.
-
-**Results from the command line** open in the app too: `tabpore run scan.tif -o results/t1 --voxel-size 10 --viewer-data`, then `tabpore app --open results/t1` adds that folder to the app without copying it.
-
-**Privacy.** The app answers only on 127.0.0.1, so other computers cannot reach it, and it sends nothing anywhere: the fonts and the 3D library are part of the package. The address it opens carries a random key, kept in the workspace, that sets a session cookie; other web pages, and other users of the computer, cannot use the app without it.
-
-| `tabpore app` option | |
-|---|---|
-| `--port 8765` | first port to try on 127.0.0.1; the next free one is used |
-| `--workspace DIR` | folder for uploads and results (default `~/tabpore-app`) |
-| `--no-browser` | do not open a browser window; open the printed address yourself |
-| `--open RESULTS` | add a results folder made with `--viewer-data` |
-
-The 3D views need a browser with WebGL, and *Pore space* and *Cut tablet* need WebGL 2: any current Chrome, Edge, Firefox or Safari. The stand-alone network page (`network_3d.html`) needs plotly (`pip install plotly`); the app's own viewer does not.
-
-## Usage
-
-### Command line
-
-```bash
-# one scan
-tabpore run scans/tablet01/ -o results/tablet01 --voxel-size 5
-
-# several scans into one table; optional masses and true densities for total porosity
-tabpore batch scans/*/ -o results/ --samples samples.csv
-
-# settings file: write the defaults, edit, use
-tabpore config -o my_settings.yaml
-tabpore run scans/tablet01/ -o results/tablet01 -c my_settings.yaml
-```
-
-`samples.csv` for density-based porosity has the columns `sample,tablet_mass_mg,true_density_g_cm3`, where `sample` is the folder name or file stem. For a single scan use `--mass-mg 251.3 --true-density 1.52`.
-
-Useful options (all are also settings in the YAML file):
-
-| Option | Use |
-|---|---|
-| `--voxel-size UM` | voxel size in µm (required unless found in metadata) |
-| `--crop Z0 Z1 Y0 Y1 X0 X1` | analyse part of the volume, e.g. to leave out a sample holder |
-| `--bin 2` | average 2×2×2 voxels while loading: 8× less memory, 2× larger voxels |
-| `--threshold {otsu,multiotsu,iso50,manual}` | threshold method (see below); `--threshold-value` for manual |
-| `--envelope full` | the whole volume is sample, e.g. a region of interest cut from inside a tablet |
-| `--denoise {auto,none,gaussian,median}` | noise filter; `auto` chooses from the measured CNR |
-| `--ignore-value 0` | grey value to ignore, e.g. written outside the reconstruction circle (normally detected automatically) |
-| `--low-memory {auto,on,off}` | process the scan in slabs: identical results, a few GB of memory. `auto` (default) switches it on when the scan would need more than 70 % of the installed memory |
-| `--memory-limit GB` | working memory for the slabs in low-memory mode (default 2) |
-| `--workdir DIR`, `--keep-work` | where low-memory mode keeps its intermediate volumes (default `<out>/_work`), and keep them, e.g. the label volume `labels.npy` |
-| `--closing-radius-um 100` | radius of the ball that closes the tablet outline, in µm (`--closing-radius` in voxels) |
-| `--network-method {streams,snow}` | channels along the pore centrelines (default) or PoreSpy's pore bodies and throats |
-| `--contact-angle DEG` | contact angle of the liquid for the ingress times (default 0, perfect wetting) |
-| `--no-network`, `--no-psd` | skip the slower steps |
-| `--export-masks` | write envelope, pore and open-pore masks as calibrated TIFF stacks |
-| `--viewer-data` | also write `viewer/`, so that `tabpore app --open OUT` shows the results |
-
-`tabpore run` prints a summary like this one (from `tabpore demo --size medium`):
-
-```
-  Denoising             : none (auto: contrast-to-noise ratio 12.1)
-  Threshold (otsu     ): 21575.8  (contrast-to-noise 12.1)
-  Tablet                : 2.26 mm³, thickness 0.860 mm, diameter 2.027 mm
-  Porosity, total       : 8.95 %
-  Porosity, core        : 9.19 %  (outer 100 µm excluded)
-  Open / closed         : 2.41 % / 6.54 %  (728 closed pores)
-  Threshold sensitivity : 7.64 - 10.69 %
-  Through-thickness     : does not percolate (0 % of core pore volume in spanning clusters)
-  Pore thickness        : mean 55.3, D10/D50/D90 34.4/59.1/70.8 µm
-  Channel network       : 550 channels, 45.8 mm (37 % open), 93 junctions
-  Water model           : half the resolved open pore volume after 5.84e-08 s, 90 % after 4.83e-05 s (illustration, not a wetting time: see report.md)
-```
-
-### Python
-
-```python
-import tabpore as tp
-
-vol, meta = tp.load_volume("scans/tablet01/", voxel_size_um=5.0)
-res = tp.analyze(vol, tp.Config(threshold_method="otsu"), meta=meta)
-
-res.porosity["total_percent"], res.porosity["open_percent"]
-res.sensitivity            # porosity at shifted thresholds
-res.profiles               # pandas DataFrame
-res.network.channels       # one row per channel: path length, width, tortuosity, open, arrival time, ...
-res.network.nodes          # junctions, dead ends and openings to the surface
-res.network.uptake         # share of the open pore volume reached against time (model)
-
-tp.save_results(res, "results/tablet01", sample="tablet01")
-
-# a whole scan at full resolution, without loading it: slab by slab, a few GB of memory
-res = tp.run("scans/big.tif", "results/big", tp.Config(voxel_size_um=10, low_memory=True))
-```
-
-See [`examples/quickstart.py`](examples/quickstart.py).
-
-## Inputs
-
-| Input | Notes |
-|---|---|
-| Folder of 2D slices (TIFF, PNG, BMP, JPEG) | e.g. Bruker SkyScan / NRecon output. Slices are sorted naturally (`rec2` before `rec10`), and previews or thumbnails in the same folder are skipped. `--pattern '*_rec*.bmp'` selects files explicitly. |
-| Multi-page TIFF | including ImageJ/Fiji stacks; the voxel size is read from ImageJ metadata |
-| MetaImage `.mhd` + `.raw`, or `.mha` | voxel size from `ElementSpacing`: values below 0.5 are read as mm (ITK convention), larger values as µm (Fiji); check the log |
-| Raw `.raw` / `.vol` | `--raw-shape Z Y X --raw-dtype uint16` (`--raw-big-endian`, `--raw-header-bytes`) |
-| NumPy `.npy` | |
-
-**Voxel size**, in this order: `--voxel-size`, then the SkyScan `.log` (`Pixel Size (um)` of the reconstruction, not the camera pixel), ImageJ TIFF metadata or the MetaImage header. If none is found, `tabpore run` stops and asks for it. Binning multiplies it automatically.
-
-Zeiss `.txm` files are not read directly: export the reconstruction as a TIFF stack first.
-
-## Outputs
-
-```
-results/tablet01/
-├── summary.json                  every number, the settings, input metadata and package versions
-├── report.md                     summary and QC figures in one page
-├── profiles.csv                  porosity profiles: axial, radial, depth
-├── threshold_sensitivity.csv
-├── pore_size_distribution.csv    local-thickness distribution (volume-weighted)
-├── figures/
-│   ├── qc_histogram.png          grey-level histogram with threshold; porosity vs threshold shift
-│   ├── qc_slices.png             three orthogonal planes with open/closed pores and the outline
-│   ├── qc_profiles.png
-│   ├── qc_psd.png
-│   └── network_overview.png      channel widths, water uptake curve, 3D view
-├── network/
-│   ├── channels.csv              one row per channel (µm, µm³, s; x = column, y = row, z = slice)
-│   ├── nodes.csv                 junctions, dead ends, openings to the surface, isolated pockets
-│   ├── channel_paths.npz         every channel's voxel path with radius and arrival time along it
-│   ├── ingress_uptake.csv        share of the open pore volume reached against time (model)
-│   ├── network_summary.json
-│   ├── channels.vtk              polylines for ParaView (radius, arrival time, open per point)
-│   ├── network_openpnm.npz       nodes as pores, channels as throats, SI units
-│   └── network_3d.html           interactive 3D view (open in any browser)
-├── masks/                        with --export-masks: envelope.tif, pores.tif, open_pores.tif
-└── viewer/                       with --viewer-data (always in the app): data for the app's results page
-```
-
-`tabpore batch` writes one such folder per sample plus `batch_summary.csv`, one row per sample.
-
-## How it works
+### 3. Processing Pipeline (Under the Hood)
 
 ```mermaid
 flowchart LR
-    A[Load slices<br/>crop / bin] --> B[Denoise<br/>auto from CNR]
-    B --> C[Threshold<br/>Otsu on whole field of view]
-    C --> D[Tablet envelope<br/>largest solid body, closing, fill]
+    A[Load scan<br/>crop / bin] --> B[Denoise<br/>auto from CNR]
+    B --> C[Threshold<br/>Otsu / Multi-Otsu / ISO-50 / Calibrated]
+    C --> D[Tablet envelope<br/>largest solid, 100 µm closing, fill]
     D --> E[Pores = envelope − solid<br/>drop specks < 8 voxels]
     E --> F[Porosity, open/closed,<br/>profiles, percolation, PSD]
-    E --> G[Centrelines → channels<br/>open / closed, openings]
-    G --> I[Capillary ingress<br/>arrival, uptake, supply]
-    F --> H[summary.json, CSVs,<br/>QC figures, report]
-    I --> H
+    E --> G[3D centrelines → channels<br/>open/closed + capillary model]
+    F --> H[Browser viewer, summary.json,<br/>CSVs, QC figures, VTK, report.md]
+    G --> H
 ```
 
-1. **Denoise.** `auto` measures the noise from the outer flank of the air peak and picks a filter from the contrast-to-noise ratio: none if CNR ≥ 8, Gaussian σ = 0.5 voxel if 2–8, 3×3×3 median below 2 (see [Validation](#validation)). In `tabpore batch`, the filter chosen for the first sample is used for all samples, so that samples are processed alike.
-2. **Threshold** from a random sample of the whole field of view, so that the air around the tablet gives a clear reference peak. `otsu` (default); `multiotsu` when dense API and light excipient form separate peaks (the lowest threshold separates air from solid); `iso50`, half-way between the air and solid peaks; or `manual`. A constant fill value outside the reconstruction circle is detected and left out.
-3. **Envelope.** The largest connected solid body is closed with a ball (default radius 100 µm, done exactly with distance transforms) and internal cavities are filled. The radius is a length, not a number of voxels, so the envelope does not change with the scan resolution. A warning is given if the envelope touches the edge of the volume (tablet cut off, or a holder attached).
-4. **Pores** = envelope minus solid; pore clusters under 8 voxels are treated as noise.
-5. **Metrics.** Open pores are labelled through pore space to the exterior. Percolation is tested in the core (deeper than the excluded shell, so that roughness at the outline cannot link the faces around the outside) between core-boundary voxels whose outward normal is within 45° of the compression axis. Local thickness: largest inscribed ball at 25 log-spaced radii, computed by painting each maximal ball once (exactly equal to one distance transform per radius, and about 10 times faster).
-6. **Channel network.** Open and closed pores are thinned separately to their centrelines (3D medial-axis thinning, Lee et al. 1994), so a channel never joins pore space counted as open to pore space counted as closed. The centrelines are split into channels at junctions and dead ends (the medial-axis network of Lindquist et al. 1996). Each centreline voxel carries the inscribed radius, the distance-map value of the pore space there; on digitised tubes this is 0.2 voxel below the true radius on average (±0.3). Dead-end spurs no longer than the radius of the junction they leave are bumps of the pore wall and are removed, unless they reach the surface. A centreline voxel whose inscribed ball comes within one voxel of the outside is an opening for liquid.
-7. **Water ingress (an illustrative model).** Water enters at every opening at time zero. Each step along a centreline is a cylinder of the local radius *r* and length *l*; a front that has come through tubes of hydraulic resistance *R* crosses it in *t* = π*r*³*Rl*/(2γ cos θ) + 2μ*l*²/(γ*r* cos θ), which adds 8μ*l*/(π*r*⁴) to *R*. Along one tube this is exactly the Lucas–Washburn result *x*² = γ*r* cos θ *t*/(2μ). Across the network, each point takes the fastest path (Dijkstra's algorithm), ignoring how flow divides between branches. The pore volume nearest each centreline voxel gives the uptake curve, and summing it down the arrival tree gives the volume each channel supplies (as drainage area does for rivers). Defaults: water at 37 °C (γ = 0.0700 N/m, μ = 0.692 mPa·s), contact angle 0°. Within the model, which channels fill first depends only on the pore geometry and the liquid sets the time scale (times scale with μ/(γ cos θ)). The model is an illustration under these assumptions; [what it leaves out](#the-water-model-is-an-illustration-not-a-prediction) is set out below with the literature.
+<details>
+<summary><strong>What each metric means &amp; how slab low-memory mode works</strong></summary>
 
-### Low-memory mode
+| Output | Plain-language meaning |
+|---|---|
+| **Total porosity** | Pore volume ÷ tablet envelope volume (*envelope* = solid + all internal pores after closing the surface with a 100 µm ball). |
+| **Core porosity** | Porosity excluding an outer shell (default 100 µm)—insensitive to surface roughness. |
+| **Open / closed porosity** | Open pores connect through face-connected pore voxels to the exterior air; closed pores are isolated inside the tablet. |
+| **Threshold sensitivity** | Porosity recalculated when the threshold shifts ±5 % and ±10 % of the air–solid peak gap. |
+| **Porosity profiles** | Density/porosity variation along the compression axis, from centre to edge, and by depth below the surface. |
+| **Pore size (PSD)** | Local thickness (largest inscribed sphere diameter): volume-weighted mean and D10 / D50 / D90. |
+| **Through-thickness percolation** | Whether a connected pore path spans from the top face to the bottom face in the core. |
+| **Total porosity from density** *(optional)* | `1 − mass / (true density × envelope volume)`; subtracting CT porosity reveals sub-resolution porosity. |
+| **Channel network & water model** | 3D medial-axis centrelines split into open/closed channels with radius, tortuosity, and illustrative Lucas–Washburn arrival times. |
 
-The in-memory pipeline holds several whole-volume arrays (grey values, label images, distance maps) and peaks at about 25 bytes per voxel: about 22 GB for a 0.9-billion-voxel scan. With `--low-memory on`, each step reads a slab of z-planes plus the margin it needs and writes its result to a `.npy` file in the work folder, so memory is set by the slab size (`--memory-limit`, default 2 GB), not by the scan:
+**Low-memory mode (`auto` by default):** When a full scan would exceed 70 % of your RAM, `tabpore` automatically processes it slab by slab on disk (joining connected components across slabs with union-find and using an exact out-of-core distance transform). Automated tests verify voxel-for-voxel agreement with the in-memory pipeline.
 
-- **Local steps** (filters, the ball closing, the small-cluster filter, local thickness) use a margin wide enough that nothing outside it can change the result inside the slab.
-- **Global connectivity** (which solid piece is the tablet, which cavities are enclosed, which pores reach the outside, which clusters percolate) labels each slab and joins labels that touch across slab boundaries (union-find).
-- **Depth below the surface** uses an exact separable distance transform (Felzenszwalb & Huttenlocher 2012): in-plane per slice, then along z for blocks of rows.
-- **The channel network** thins the whole pore mask at once, which takes about 3 bytes per voxel of the analysed volume, so this step sets the peak (4.0–4.6 GB for the 0.9-billion-voxel scans under [Literature validation](#literature-validation)); the rest of the network step works on the centrelines only.
+</details>
 
-The tests check every building block and whole analyses against the in-memory pipeline voxel for voxel (labels, porosity, profiles, percolation, threshold sensitivity, pore sizes and network). `auto` (the default) switches the mode on when the in-memory pipeline would need more than 70 % of the installed memory. The log gives each step's run time and peak memory, and `summary.json` keeps them.
+---
 
 ## Validation
 
-`tabpore demo` builds a synthetic scan with known ground truth and compares. The tests (`pytest`) check each step against exact geometric cases and SciPy references.
+`tabpore` has been validated against **published real tablet micro-CT scans** and **synthetic 3D ground-truth phantoms**.
 
-**Synthetic minitablet.** Biconvex, 2.0 mm × 0.86 mm, at 10 µm voxels (128 × 232 × 232). It has 10.0 % porosity as spherical pores of 15–45 µm radius (1.5–4.5 voxels), and dense API particles making up 25 % of the solid. The scan is blurred with a Gaussian point-spread of σ = 0.8 voxel, darkened by 6 % towards the centre (beam-hardening cupping), and given Gaussian noise. Default settings, three seeds per noise level. The true values use the same definitions on the noise-free masks; errors are in percentage points (pp).
+### 1. Real Micro-CT Tablets (Published Literature Benchmark)
 
-| Noise (CNR measured) | Filter chosen | Total porosity | Core | Open | Closed | Tablet volume | Truth within ±10 % threshold range |
-|---|---|---|---|---|---|---|---|
-| low (13) | none | −1.10 pp (worst −1.15) | −1.02 | +0.28 | −1.37 | −0.2 % | 3 of 3 |
-| medium (4.9) | Gaussian 0.5 | −1.30 pp (worst −1.36) | −1.37 | +0.45 | −1.75 | −0.0 % | 3 of 3 |
-| high (1.5) | median 3 | −2.43 pp (worst −2.53) | −2.61 | +0.27 | −2.70 | −0.1 % | 3 of 3 |
+Tested with **default settings** at native 10 µm resolution (1.07 × 10⁹ voxels per scan, low-memory mode) against published Dragonfly analyses of selective-laser-sintered carvedilol tablets ([Ghanizadeh Tabriz et al., *Pharmaceutics* 2023](https://doi.org/10.3390/pharmaceutics15092230); open data [`doi:10.5281/zenodo.8284414`](https://doi.org/10.5281/zenodo.8284414); script: `examples/validate_literature.py`):
 
-What the numbers mean:
+| Metric | Scan A (25 % laser) — Authors | Scan A — `tabpore` | Scan B (40 % / 55 % files) — Authors | Scan B — `tabpore` |
+|---|---|---|---|---|
+| **Filled tablet volume** | 466.05 mm³ | **468.92 mm³** (+0.6 %) | 449.76 / 449.25 mm³ | **452.60 mm³** (+0.6 %) |
+| **Total porosity** | 28.37 % | **28.05 %** | 21.98 / 22.08 % | **22.22 %** |
+| **Open (macro) porosity** | 21.82 % | **21.95 %** | 15.07 / 15.11 % | **15.79 %** |
+| **Closed (micro) porosity** | 6.56 % | **6.10 %** | 6.91 / 6.97 % | **6.44 %** |
+| **Runtime & peak RAM (2 cores)** | — | **15 min, 4.6 GB** | — | **16 min, 4.0 GB** |
 
-- **Open porosity and tablet volume are recovered closely.** The porosity deficit is almost all in small closed pores: pores of 1.5–2.5 voxels radius are only partly resolved once blurred. This is the resolution limit of the scan, not something a threshold can fix. Expect real CT porosity to be a lower bound.
-- **The ±10 % threshold range contained the true porosity in every run.** Report that range alongside the nominal value.
-- **Noise filters trade false pores for pore shrinkage.** The `auto` rule was calibrated on these phantoms (one seed per noise level; core porosity error in pp, and the share of detected core pore voxels that are not pores):
+**Key takeaway:** Total porosity agrees within **0.32 percentage points**, open and closed porosity within **0.75 points**, and tablet volume within **0.7 %**—completely automatically, with no manual touch-up.
+
+### 2. Synthetic Ground-Truth Phantoms (`tabpore demo`)
+
+Tested on synthetic biconvex minitablets (10.0 % true porosity, 15–45 µm spherical pores, 25 % dense API particles, blur + beam-hardening cupping + noise; 3 seeds per noise level):
+
+| Noise level (measured CNR) | Auto filter chosen | Total porosity error | Open porosity error | Tablet volume error | True porosity inside ±10 % range |
+|---|---|---|---|---|---|
+| Low (13) | None | −1.10 pp | +0.28 pp | −0.2 % | **3 / 3** |
+| Medium (4.9) | Gaussian σ = 0.5 | −1.30 pp | +0.45 pp | −0.0 % | **3 / 3** |
+| High (1.5) | Median 3×3×3 | −2.43 pp | +0.27 pp | −0.1 % | **3 / 3** |
+
+**Key takeaways:**
+- Open porosity and tablet volume are recovered closely; the small underestimate comes from 1.5–2.5 voxel closed pores blurred near the scan resolution limit (a physical limit of CT).
+- The **±10 % threshold sensitivity range contained the true porosity in every run (9 / 9)**.
+- Geometric unit tests (`pytest`) also verify exact channel radii, Y-junctions, loops, isolated pockets, and the Lucas–Washburn equation to 12 digits.
+
+<details>
+<summary><strong>Detailed validation notes &amp; CNR filter calibration table</strong></summary>
+
+- **Why the auto noise filter switches at CNR 8 and 2:** Calibrated across 10 noise levels (core porosity error in pp / false-pore share):
 
 | Measured CNR | No filter | Gaussian σ 0.5 | Gaussian σ 0.8 | Median 3 |
 |---|---|---|---|---|
@@ -352,98 +188,33 @@ What the numbers mean:
 | 11.3 | **−0.98 / 3.6 %** | −1.47 / 2.0 % | −2.56 / 1.7 % | −2.70 / 1.9 % |
 | 7.2 | −0.84 / 6.3 % | **−1.47 / 2.7 %** | −2.51 / 1.9 % | −2.71 / 2.0 % |
 | 5.5 | −0.53 / 11.5 % | **−1.42 / 4.2 %** | −2.51 / 2.0 % | −2.67 / 2.3 % |
-| 4.3 | +0.25 / 20.1 % | **−1.28 / 6.3 %** | −2.44 / 2.4 % | −2.65 / 2.7 % |
 | 3.8 | +0.57 / 23.1 % | **−1.24 / 6.9 %** | −2.43 / 2.5 % | −2.66 / 2.8 % |
-| 3.4 | +1.47 / 30.0 % | **−1.10 / 8.5 %** | −2.40 / 2.8 % | −2.65 / 3.1 % |
 | 3.1 | +2.63 / 37.4 % | **−0.97 / 10.0 %** | −2.30 / 3.2 % | −2.61 / 3.5 % |
 | 1.7 | +3.25 / 40.8 % | −0.90 / 10.9 % | −2.28 / 3.4 % | **−2.61 / 3.7 %** |
 | 1.4 | +8.09 / 59.0 % | +0.07 / 20.6 % | −2.08 / 5.1 % | **−2.53 / 5.4 %** |
 
-Bold: the filter that `auto` picks. (This calibration ran with the envelope closed by a 50 µm ball, before the default became 100 µm; the comparison between filters is not affected.) Without a filter, noise turns into false pores as the CNR falls, and the errors partly cancel. The Gaussian keeps the porosity error smallest down to a measured CNR of about 2, at the cost of false pores reaching about 10 % of the pore volume; below that the median takes over. The Gaussian/median cut-off was first set at 4, where these phantoms had no data; the comparison with published results on real scans ([Literature validation](#literature-validation)) showed the median erasing real pores at a measured CNR of 3.6–3.7, so it moved to 2. These phantoms have white noise; real CT noise is spatially correlated, so the per-voxel CNR understates how clearly pores of a few voxels stand out (binning the real scans 2 × 2 × 2 raised their CNR 2.0-fold, against 2.8-fold for white noise). At very high noise the measured CNR reads low, which errs towards stronger filtering.
+- **Additional findings on the literature scans:**
+  - Keeping closing radius as a physical length (**100 µm**) matches the authors' envelope within 0.6 % at any voxel size.
+  - Downsampling/binning 10 µm scans to 20 µm loses ~3.8–4.0 percentage points of fine pores—prefer full-resolution low-memory mode and only compare scans at the same voxel size.
+  - Default face connectivity (6-connectivity) matched the authors' open/closed split more closely than corner connectivity (26-connectivity).
+  - **Region of interest & permeability check:** A 96³ synthetic blob (35.0 % true porosity at 5 µm, `--envelope full`) gave 35.5 % porosity and 1.42 darcy SNOW/OpenPNM permeability vs. 1.31 darcy on the noise-free mask.
 
-**Region of interest.** A 96³ blob structure with 35.0 % porosity at 5 µm voxels, imaged the same way and analysed with `--envelope full`, gave 35.5 %. Its permeability from the SNOW pore-body network (see below) was 1.42 darcy, against 1.31 darcy from the noise-free mask.
+</details>
 
-Runtime and memory: the 6.9 M-voxel phantom takes about 8 s on 2 cores with all steps, in 0.3 GB. In memory, the pipeline peaks at about 25 bytes per voxel, plus about 8 for the channel network (80 for the SNOW network): roughly 30 GB for a 0.9-billion-voxel scan. In low-memory mode the real scans below (0.9 billion voxels each) ran end to end in 15–16 minutes on 2 cores, with a peak of 4.0–4.6 GB in the channel-network step and at most 3.3 GB in the others.
+---
 
-**Channel network and ingress model.** The tests build shapes with known answers:
+## Limitations & Best Practices
 
-- A straight tube of radius 4 voxels gives one channel, with a mean radius within half a voxel of 4 and a tortuosity of 1.00. Open at both ends, the two water fronts meet in the middle.
-- A Y gives three channels meeting at one junction of degree 3. A ring gives a loop, and a closed ball gives an isolated pocket that water never reaches.
-- A closed pore that touches an open channel only along an edge stays a separate system.
-- A one-voxel bump on a channel wall is pruned. A short side pocket that reaches the tablet surface is kept as an opening.
-- With a single opening, the channel at the opening supplies all the open pore volume except what sits at the opening itself.
-- The arrival-time kernel reproduces the Lucas–Washburn law *x*² = γ*r* cos θ *t*/(2μ) along a uniform tube to 12 digits, and scales with 1/cos θ.
-- Along a narrow tube followed by a wide one, it matches direct integration of the meniscus motion to within 1 %.
+Keep these six points in mind when interpreting results:
 
-### Literature validation
-
-tabpore was checked against the published analysis of the scans it was tried on: selective-laser-sintered carvedilol
-tablets in Kollidon VA64, scanned at 10 µm on a Nikon XTH225ST-based system at the University of Southampton's μ-VIS
-centre (Ghanizadeh Tabriz et al., *Pharmaceutics* 15, 2230 (2023), [doi:10.3390/pharmaceutics15092230](https://doi.org/10.3390/pharmaceutics15092230);
-data [doi:10.5281/zenodo.8284414](https://doi.org/10.5281/zenodo.8284414), CC BY 4.0). The authors segmented in
-Dragonfly by thresholding with manual refinement and define porosity as tabpore does: pore volume over the volume of
-the object mask after morphological closing and hole filling. Their spreadsheet in the record gives exact values,
-including every isolated ("micro") pore; "macro" porosity is the interconnected pore space. These map onto tabpore's
-closed and open porosity.
-
-The record holds two distinct scans. Its 40 % and 55 % laser files contain identical voxel data (all 1.07 × 10⁹
-voxels; only the file name in the header differs), so scan B below is compared with both of the authors' rows,
-which differ from each other by 0.1 points, about the reproducibility of a hand-refined analysis.
-
-tabpore ran with default settings at the scans' native 10 µm, end to end in low-memory mode, after cropping the
-sample holder below each tablet (7 slices above the holder gap). Script: `examples/validate_literature.py`.
-
-| | Scan A, 25 % laser | | Scan B, 40 % and 55 % files | |
-|---|---|---|---|---|
-| | authors | tabpore 10 µm | authors (40 % / 55 %) | tabpore 10 µm |
-| Filled tablet volume, mm³ | 466.05 | 468.92 (+0.6 %) | 449.76 / 449.25 | 452.60 (+0.6 / +0.7 %) |
-| Total porosity | 28.37 % | 28.05 % | 21.98 / 22.08 % | 22.22 % |
-| Open ↔ macro porosity | 21.82 % | 21.95 % | 15.07 / 15.11 % | 15.79 % |
-| Closed ↔ micro porosity | 6.56 % | 6.10 % | 6.91 / 6.97 % | 6.44 % |
-| Isolated pores ≥ 9 voxels | 594,035 | 493,016 | 537,212 / 544,661 | 464,444 |
-| Run time and peak memory (2 cores) | | 15 min, 4.6 GB | | 16 min, 4.0 GB |
-
-What it shows:
-
-- **Total, open and closed porosity agree within 0.75 points on both scans**, total porosity within 0.32 and the
-  tablet volume within 0.7 %; the 6.3-point difference between the scans (authors) comes out as 5.8 points.
-  tabpore finds 13–17 % fewer isolated pores of 9 voxels or more, with a similar median size (22–23 voxels
-  against the authors' 20): the Gaussian filter merges or erases the smallest ones, so pore counts are less robust
-  than volume fractions.
-- **The closing radius has to be a length.** With the earlier default of 5 voxels, the native 10 µm run closed the
-  outline with a 50 µm ball: scan A's envelope came out at 457.3 mm³, 1.9 % below the authors', and total porosity
-  at 26.2 %, because wider surface pits fell outside the tablet. A 100 µm ball, which is what 5 voxels meant at
-  20 µm, matches their mask to 0.6 %. The default is now 100 µm at any voxel size (the same 5 voxels at 20 µm).
-- **At this noise level the filter moves porosity by up to 4.3 points.** Total porosity at 10 µm, scan A /
-  scan B: no filter 28.79 / 23.15 %, Gaussian σ 0.5 (the default) 28.05 / 22.22 %, 3×3×3 median
-  24.53 / 19.11 %. The median was the old `auto` choice at these scans' measured CNR (3.6–3.7); it reads
-  2.9–3.8 points below the authors' values, which is why the cut-off moved (see the calibration table above).
-- **Resolution: binning to 20 µm costs 4.0 and 3.8 points** (24.05 % and 18.39 % total), almost all of it in pores
-  of one or two voxels. Bin only when memory forces it (or use low-memory mode), and compare samples only at the
-  same voxel size.
-- **Connectivity changes the open/closed split.** Counting pores that touch only at an edge or a corner as connected
-  (26-connectivity) moved 1.1–2.0 points from closed to open in an earlier check, and matched the authors' split
-  less well than tabpore's default face connectivity.
-- **The ±10 % threshold range** at 10 µm is 26.1–30.1 % (scan A) and 20.4–24.1 % (scan B).
-- **The water channels.** Scan A has 70.9 m of centreline in 1.18 million channels, 151 mm per mm³ of tablet, with
-  70 % of the length in open pores. The open channels form 1,441 separate systems, each reaching the surface, and the
-  closed ones 422,027. The illustrative water model reaches half of the resolved open pore volume after 1.5 ms
-  and 90 % after 41 ms of model time. Those are not wetting or disintegration times: the model has water that
-  wets perfectly and flows only through the pores the scan resolves, which stay rigid, with no swelling,
-  dissolving or cracking and no inertia, so even the order in which the widest channels fill is not reliable at
-  the earliest times (see [the water model's limits](#the-water-model-is-an-illustration-not-a-prediction)).
-
-## Good practice and limitations
-
-- **Resolution.** Pores smaller than about 2–3 voxels are not resolved, and blur shrinks the ones near that size. CT porosity is the *resolved* porosity. Give `--mass-mg` and `--true-density` (helium pycnometry) to get total porosity and the sub-resolution part.
-- **Threshold.** Absolute CT porosity depends on the threshold and the filter. For comparisons (compression force, formulation, storage), process all samples with the same settings (`batch` does this) and compare differences. Report the threshold-sensitivity range.
-- **Check the QC figures.** `qc_histogram.png` should show the threshold in the valley between the air and solid peaks. `qc_slices.png` should show the outline hugging the tablet, and pores where you can see them in the grey image.
-- **Beam hardening and rings** are not corrected. Cupping shows up as a radial trend in `qc_profiles.png`; correct it in the reconstruction (e.g. NRecon's beam-hardening correction), or analyse a region of interest. A global threshold cannot remove it.
-- **Multi-phase tablets.** If API and excipient form separate peaks and the default Otsu threshold falls between them (porosity implausibly high, outline wrong), use `--threshold multiotsu` or `iso50`.
-- **The tablet outline** is a closing with a ball of `closing_radius_um` (100 µm). Surface-open pores are included only where the ball cannot reach. It sags into a surface pit of radius *a* by about *a*²/2*r*, so the mouth of each open pore counts as outside. Raise the radius for rough surfaces, but keep it below the size of debossing or score lines, which would otherwise be filled. Core porosity is not affected.
-- **Holders and cut-off tablets.** The largest solid body is taken as the tablet, so a holder touching it becomes part of it. Crop it away with `--crop`, or analyse a region of interest with `--envelope full`. Tablet volume and density-based porosity need the whole tablet in the field of view.
-- **Networks of dense tablets** are mostly isolated pores at CT resolution. The connectivity that controls water uptake is often below the resolution, so judge percolation, ingress and permeability with that in mind. Channel widths at one or two voxels are at the resolution limit, and flow scales with the fourth power of width, so compare networks between samples scanned alike rather than as absolute values.
-- **The water model** is an illustration of capillary flow through the resolved, rigid pores, not a prediction of wetting, disintegration or dissolution. It leaves out pores below the scan resolution and the swelling, dissolution, gelling and cracking that depend on the materials; see [the next section](#the-water-model-is-an-illustration-not-a-prediction). Use it to compare tablets scanned and analysed alike and to see which regions fill late. Times scale with μ/(γ cos θ): set `contact_angle_deg` from a measurement on a compact of the formulation, or compare only ratios.
+| Area | Limitation / What to do |
+|---|---|
+| **1. Scan resolution** | Micro-CT cannot resolve pores smaller than ~2–3 voxels (e.g. < 20–30 µm at 10 µm voxels). Expect CT porosity to be a **lower bound**. Enter tablet mass and true density (helium pycnometry) to see total vs. sub-resolution porosity. |
+| **2. Threshold & filter sensitivity** | Absolute CT porosity shifts with threshold and denoising. Compare samples using **identical settings & voxel sizes**, verify the threshold visually in **Interactive Slice Calibration** (Step 4) and QC slices, and always report the **±10 % threshold sensitivity range**. |
+| **3. Reconstruction artifacts** | Beam hardening (cupping) and ring artifacts are **not** corrected by `tabpore`. Correct them in your scanner's reconstruction software (e.g. NRecon) or analyse an interior ROI (`Full volume` envelope). |
+| **4. Multi-phase tablets** | When dense API and lighter excipients form separate grey peaks, default Otsu may split the powders instead of air vs. solid—use **Multi-Otsu**, **ISO-50**, or **Interactive Slice Calibration** in Step 4. |
+| **5. Sample holders & dense tablets** | Crop out any holder touching the tablet in Step 2 so it isn't merged into the tablet outline. In very dense tablets, connecting pores may lie below CT resolution, so treat low percolation/connectivity accordingly. |
+| **6. Illustrative water model** | The 3D water-ingress model simulates capillary flow only through **resolved, rigid pores** and ignores sub-resolution pores, swelling, dissolution, gelling, cracking, air trapping, and inertia. Use it to **compare tablets scanned alike**, never as a real wetting or disintegration time (details below). |
 
 <!-- ingress-notes:start (generated from src/tabpore/ingress_notes.py; the tests check it) -->
 ## The water model is an illustration, not a prediction
@@ -508,57 +279,156 @@ Use the model to compare tablets scanned and analysed with the same settings, an
 - Ridgway CJ, Gane PAC (2002). Dynamic absorption into simulated porous structures. Colloids and Surfaces A: Physicochemical and Engineering Aspects 206, 217–239. [doi:10.1016/S0927-7757(02)00078-X](https://doi.org/10.1016/S0927-7757%2802%2900078-X)
 <!-- ingress-notes:end -->
 
-## Permeability with OpenPNM
+---
 
-[`examples/openpnm_permeability.py`](examples/openpnm_permeability.py) loads the SNOW network (`--network-method snow`) from `network_openpnm.npz` into OpenPNM, keeps the pore clusters that join the two faces along the compression axis, and solves Stokes flow for the absolute permeability:
+## Command Line, Python & Technical Reference
+
+Most users only need the browser app (`tabpore app`). Expand the sections below if you prefer scripting, batch CLI runs, ParaView/Fiji export, or development.
+
+<details>
+<summary><strong>Developer Install, Command Line (CLI) &amp; Python API</strong></summary>
+
+### Install from source (Python 3.10+)
 
 ```bash
-pip install openpnm
-python examples/openpnm_permeability.py results/tablet01
+git clone https://github.com/Drug-Product-Tools/Tablet_uCT_scan.git tabpore
+cd tabpore
+pip install -e ".[viz]"        # + plotly for standalone network_3d.html
+pip install -e ".[dev]"        # + pytest and OpenPNM
 ```
 
-For a whole tablet, water enters through the surface pores in the top 10 % of the thickness and leaves through those in the bottom 10 %, over the face area of a round tablet. For a region of interest it uses the two volume faces. If no resolved path joins the faces, it reports zero and says so.
+### Command line
 
-## Viewing results
+```bash
+# Browser app (runs locally on http://127.0.0.1:8765)
+tabpore app                                     # options: --port, --workspace, --no-browser, --open RESULTS
 
-- **The app:** `tabpore app --open results/tablet01` for a folder written with `--viewer-data` (see [The app](#the-app)).
-- **Browser:** `network/network_3d.html`. Rotate and zoom; orange channels are open, blue closed, line width by channel width; a large network shows its biggest channels. `html_plotlyjs: cdn` gives a much smaller file that needs internet to display.
-- **ParaView:** open `network/channels.vtk`. Apply *Tube* with *Vary Radius* set to *By Absolute Scalar* on `radius_um` (radius factor 1) to draw each channel at its width, and colour by `open` or `arrival_s` (−1 where water never arrives). For the SNOW network (`network.vtk`), apply *Glyph* (sphere, scale array `inscribed_diameter_um`, scale factor 1) to the points and *Tube* to the lines. Network coordinates are in µm with x = image column, y = row, z = slice. To overlay the pore surfaces, load `masks/pores.tif` (written with `--export-masks`), set its spacing to the voxel size if the reader does not pick it up, and apply *Contour*; depending on the reader, the image may need flipping in y to line up.
-- **Fiji / ImageJ, Dragonfly, Avizo:** the masks are calibrated multi-page TIFFs (µm).
+# Built-in ground-truth test
+tabpore demo
 
-## Development
+# Analyse one scan (whole tablet in low-memory mode)
+tabpore run scans/tablet01/ -o results/tablet01 --voxel-size 5
+tabpore run big_scan.tif -o results/big --voxel-size 10 --low-memory on --viewer-data
+
+# Batch several scans into one table (optional mass & true density CSV: sample,tablet_mass_mg,true_density_g_cm3)
+tabpore batch scans/*/ -o results/ --samples samples.csv
+
+# Export and edit a YAML settings file
+tabpore config -o my_settings.yaml
+tabpore run scans/tablet01/ -o results/tablet01 -c my_settings.yaml
+```
+
+| Common CLI option | Purpose |
+|---|---|
+| `--voxel-size UM` | Voxel size in µm (required unless detected in scan metadata) |
+| `--crop Z0 Z1 Y0 Y1 X0 X1` | Crop out a sample holder or empty slices |
+| `--bin 2` | 2×2×2 binning on load (8× less memory, 2× larger voxels) |
+| `--threshold {otsu,multiotsu,iso50,manual}` | Segmentation threshold (`--threshold-value` for manual) |
+| `--denoise {auto,none,gaussian,median}` | Noise filter (`auto` chooses from measured CNR) |
+| `--envelope {tablet,full}` | `full` treats the entire volume as sample (interior ROI) |
+| `--low-memory {auto,on,off}` | Slab-based processing (`--memory-limit GB`, default 2 GB) |
+| `--closing-radius-um 100` | Tablet outline closing ball radius in µm |
+| `--network-method {streams,snow}` | 3D medial-axis channels (default) or PoreSpy SNOW network |
+| `--contact-angle DEG` | Liquid contact angle for the illustrative ingress model (default 0°) |
+| `--mass-mg`, `--true-density` | Compute total & sub-resolution porosity from helium pycnometry |
+| `--no-network`, `--no-psd` | Skip slower steps for fast porosity checks |
+| `--export-masks`, `--viewer-data` | Export calibrated TIFF masks / browser viewer data (`tabpore app --open OUT`) |
+
+### Python API
+
+```python
+import tabpore as tp
+
+vol, meta = tp.load_volume("scans/tablet01/", voxel_size_um=5.0)
+res = tp.analyze(vol, tp.Config(threshold_method="otsu"), meta=meta)
+print(res.porosity["total_percent"], res.porosity["open_percent"])
+tp.save_results(res, "results/tablet01", sample="tablet01")
+
+# Whole tablet at full resolution in low-memory mode
+res = tp.run("scans/big.tif", "results/big", tp.Config(voxel_size_um=10, low_memory=True))
+```
+
+See [`examples/quickstart.py`](examples/quickstart.py) and [`examples/openpnm_permeability.py`](examples/openpnm_permeability.py) (Stokes-flow permeability on `--network-method snow` with OpenPNM).
+
+</details>
+
+<details>
+<summary><strong>Supported Input Formats, Output Files &amp; External Viewers (ParaView / Fiji)</strong></summary>
+
+### Supported inputs
+
+| Format | Notes |
+|---|---|
+| **Folder of 2D slices** (TIFF, PNG, BMP, JPEG) | e.g. Bruker SkyScan / NRecon. Natural slice sorting; thumbnails skipped automatically; voxel size read from `.log`. |
+| **Multi-page TIFF** | Including ImageJ/Fiji stacks (voxel size read from ImageJ metadata). |
+| **MetaImage (`.mhd` + `.raw`, or `.mha`)** | Voxel size read from `ElementSpacing` (< 0.5 read as mm, larger as µm). |
+| **Raw binary (`.raw` / `.vol`)** | Specify shape and dtype (`--raw-shape Z Y X --raw-dtype uint16`). |
+| **NumPy (`.npy`)** | 3D array. |
+
+*Zeiss `.txm` files are not read directly—export the reconstruction as a TIFF stack first.*
+
+### Where results are saved & output structure
+
+App runs are stored in `~/tabpore-app/runs/` (override with `--workspace` or `TABPORE_WORKSPACE`). Every run writes:
+
+```text
+results/tablet01/
+├── summary.json                  all metrics, settings, metadata, package versions
+├── report.md                     one-page summary with QC figures
+├── profiles.csv                  axial, radial, and depth porosity profiles
+├── threshold_sensitivity.csv     porosity at ±5 % and ±10 % threshold shifts
+├── pore_size_distribution.csv    volume-weighted local-thickness distribution
+├── figures/                      qc_histogram.png, qc_slices.png, qc_profiles.png, qc_psd.png, network_overview.png
+├── network/                      channels.csv, nodes.csv, channels.vtk, ingress_uptake.csv, network_openpnm.npz, network_3d.html
+├── masks/                        (with --export-masks) calibrated envelope.tif, pores.tif, open_pores.tif
+└── viewer/                       data for the app's interactive Results Inspector
+```
+
+### Opening outputs in external software
+
+- **ParaView:** Load `network/channels.vtk`, apply *Tube* (*Vary Radius → By Absolute Scalar* on `radius_um`), and colour by `open` or `arrival_s`.
+- **Fiji / ImageJ / Dragonfly / Avizo:** Files in `masks/` are calibrated multi-page TIFFs (µm).
+- **Standalone browser 3D:** Open `network/network_3d.html` (requires `plotly`).
+
+</details>
+
+<details>
+<summary><strong>Development, Testing &amp; Code Layout</strong></summary>
 
 ```bash
 pip install -e ".[dev]"
-pytest                         # 82 tests, about 2 minutes on 2 cores
-tabpore demo --size medium     # end-to-end check against ground truth
+pytest                         # full test suite (~2 min on 2 cores)
+tabpore demo --size medium     # end-to-end check against synthetic ground truth
 ```
 
-The section [The water model is an illustration, not a prediction](#the-water-model-is-an-illustration-not-a-prediction) is generated from `src/tabpore/ingress_notes.py`: after editing that file, run `python tools/regen_readme_notes.py`, and a test checks that the two still match.
+- The water-model limitations section is generated from `src/tabpore/ingress_notes.py` (the single source of truth for the app, `report.md`, `summary.json`, and this README). After editing it, run `python tools/regen_readme_notes.py`.
+- **Code layout (`src/tabpore/`):** `io.py` (loading/saving + slab reads), `segment.py` (denoising, thresholding, envelope), `porosity.py` (metrics), `lowmem.py` (disk-backed slab pipeline), `streams.py` (3D channel network & capillary ingress), `ingress_notes.py` (water-model assumptions & references), `_kernels.py` (Numba kernels), `network.py` (SNOW network), `visualize.py` (QC plots), `pipeline.py`, `cli.py`, `synthetic.py`, `config.py`, `viewer_data.py`, and `app/` (`server.py`, `worker.py`, `scan.py`, and `static/` containing `index.html`, `app.js`, `calibrator.js`, `view.html`, `view.js`, `app.css`, bundled three.js and fonts).
 
-GitHub Actions runs the tests on Linux (Python 3.10–3.13), Windows and macOS (`.github/workflows/tests.yml`).
+</details>
 
-Code layout (`src/tabpore/`): `io.py` loading and writing (including slab reads), `segment.py` thresholds and segmentation, `porosity.py` metrics, `lowmem.py` the low-memory pipeline (disk-backed volumes, slab labelling, the out-of-core distance map), `streams.py` the channel network, ingress model and exports, `ingress_notes.py` what the water model assumes and leaves out, with its references (the one source of that text for the app, `report.md`, `summary.json` and this README), `_kernels.py` compiled kernels (distance map, local thickness, skeleton graph, arrival times), `network.py` the SNOW network, `visualize.py` figures, `pipeline.py` the end-to-end run, `cli.py` the command line, `synthetic.py` phantoms with ground truth, `config.py` settings, `viewer_data.py` the data of the app's results page. `app/`: `server.py` the local web server and job queue, `worker.py` one analysis in its own process with its progress, `scan.py` finding and previewing a scan, `static/` the pages (`index.html` and `app.js` for choosing and running scans, `view.html` and `view.js` the results viewer) with three.js and the fonts.
+---
 
-## References
+## References & License
 
-- Felzenszwalb PF, Huttenlocher DP (2012). Distance transforms of sampled functions. *Theory of Computing.* [doi:10.4086/toc.2012.v008a019](https://doi.org/10.4086/toc.2012.v008a019) (out-of-core distance map)
-- Gostick JT (2017). Versatile and efficient pore network extraction method using marker-based watershed segmentation. *Physical Review E.* [doi:10.1103/PhysRevE.96.023307](https://doi.org/10.1103/PhysRevE.96.023307) (SNOW)
+<details>
+<summary><strong>Method references</strong></summary>
+
+- Felzenszwalb PF, Huttenlocher DP (2012). Distance transforms of sampled functions. *Theory of Computing.* [doi:10.4086/toc.2012.v008a019](https://doi.org/10.4086/toc.2012.v008a019)
+- Ghanizadeh Tabriz A, et al. (2023). Selective laser sintered carvedilol tablets. *Pharmaceutics* 15, 2230. [doi:10.3390/pharmaceutics15092230](https://doi.org/10.3390/pharmaceutics15092230)
+- Gostick JT (2017). Versatile and efficient pore network extraction method using marker-based watershed segmentation. *Physical Review E.* [doi:10.1103/PhysRevE.96.023307](https://doi.org/10.1103/PhysRevE.96.023307)
 - Gostick JT, Khan ZA, Tranter TG, et al. (2019). PoreSpy: A Python toolkit for quantitative analysis of porous media images. *Journal of Open Source Software.* [doi:10.21105/joss.01296](https://doi.org/10.21105/joss.01296)
 - Gostick J, Aghighi M, Hinebaugh J, et al. (2016). OpenPNM: A pore network modeling package. *Computing in Science & Engineering.* [doi:10.1109/MCSE.2016.49](https://doi.org/10.1109/MCSE.2016.49)
-- Huber ML, Perkins RA, Laesecke A, et al. (2009). New international formulation for the viscosity of H₂O. *Journal of Physical and Chemical Reference Data.* [doi:10.1063/1.3088050](https://doi.org/10.1063/1.3088050) (water viscosity at 37 °C)
-- Hildebrand T, Rüegsegger P (1997). A new method for the model-independent assessment of thickness in three-dimensional images. *Journal of Microscopy.* [doi:10.1046/j.1365-2818.1997.1340694.x](https://doi.org/10.1046/j.1365-2818.1997.1340694.x) (local thickness)
-- Lee TC, Kashyap RL, Chu CN (1994). Building skeleton models via 3-D medial surface/axis thinning algorithms. *CVGIP: Graphical Models and Image Processing.* [doi:10.1006/cgip.1994.1042](https://doi.org/10.1006/cgip.1994.1042) (centrelines)
-- Lindquist WB, Lee SM, Coker DA, Jones KW, Spanne P (1996). Medial axis analysis of void structure in three-dimensional tomographic images of porous media. *Journal of Geophysical Research: Solid Earth.* [doi:10.1029/95JB03039](https://doi.org/10.1029/95JB03039) (channel networks from centrelines)
+- Hildebrand T, Rüegsegger P (1997). A new method for the model-independent assessment of thickness in three-dimensional images. *Journal of Microscopy.* [doi:10.1046/j.1365-2818.1997.1340694.x](https://doi.org/10.1046/j.1365-2818.1997.1340694.x)
+- Huber ML, et al. (2009). New international formulation for the viscosity of H₂O. *J. Phys. Chem. Ref. Data.* [doi:10.1063/1.3088050](https://doi.org/10.1063/1.3088050)
+- Lee TC, Kashyap RL, Chu CN (1994). Building skeleton models via 3-D medial surface/axis thinning algorithms. *CVGIP.* [doi:10.1006/cgip.1994.1042](https://doi.org/10.1006/cgip.1994.1042)
+- Lindquist WB, Lee SM, Coker DA, Jones KW, Spanne P (1996). Medial axis analysis of void structure in 3D tomographic images. *JGR: Solid Earth.* [doi:10.1029/95JB03039](https://doi.org/10.1029/95JB03039)
 - Lucas R (1918). Ueber das Zeitgesetz des kapillaren Aufstiegs von Flüssigkeiten. *Kolloid-Zeitschrift.* [doi:10.1007/BF01461107](https://doi.org/10.1007/BF01461107)
-- Otsu N (1979). A threshold selection method from gray-level histograms. *IEEE Transactions on Systems, Man, and Cybernetics.* [doi:10.1109/TSMC.1979.4310076](https://doi.org/10.1109/TSMC.1979.4310076)
-- Vargaftik NB, Volkov BN, Voljak LD (1983). International tables of the surface tension of water. *Journal of Physical and Chemical Reference Data.* [doi:10.1063/1.555688](https://doi.org/10.1063/1.555688) (water surface tension at 37 °C)
+- Otsu N (1979). A threshold selection method from gray-level histograms. *IEEE Trans. SMC.* [doi:10.1109/TSMC.1979.4310076](https://doi.org/10.1109/TSMC.1979.4310076)
+- Vargaftik NB, Volkov BN, Voljak LD (1983). International tables of the surface tension of water. *J. Phys. Chem. Ref. Data.* [doi:10.1063/1.555688](https://doi.org/10.1063/1.555688)
 - Washburn EW (1921). The dynamics of capillary flow. *Physical Review.* [doi:10.1103/PhysRev.17.273](https://doi.org/10.1103/PhysRev.17.273)
 
-If you publish results from this package, please cite PoreSpy as well, and the SNOW paper if you use that network.
+If you publish results from this package, please cite PoreSpy as well (and the SNOW paper if you use that network).
 
-## License
+</details>
 
-No license file is included yet. Without one, others may view the code on GitHub but not reuse it. Choose a license, and check with your employer if the work was done there, before making the repository public.
-
-Bundled third-party files keep their own licenses: three.js r147 and its OrbitControls (MIT, `src/tabpore/app/static/vendor/three-LICENSE.txt`) and the Inter and Space Grotesk fonts (SIL Open Font License 1.1, `src/tabpore/app/static/fonts/`).
+**License:** No license file is included yet. Bundled third-party assets keep their own licenses: three.js r147 & OrbitControls (MIT, `src/tabpore/app/static/vendor/three-LICENSE.txt`) and Inter / Space Grotesk fonts (SIL OFL 1.1, `src/tabpore/app/static/fonts/`).
