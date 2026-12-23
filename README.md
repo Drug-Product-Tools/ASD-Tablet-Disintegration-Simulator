@@ -76,6 +76,7 @@ Keep that window open while using `tabpore` in your browser. When finished, clos
 
 - [Quick Installation Guide (No Coding Required)](#quick-installation-guide-no-coding-required)
 - [Workflow](#workflow)
+- [Methods: Segmentation & Water Ingression](#methods-segmentation--water-ingression)
 - [Validation](#validation)
 - [Limitations & Best Practices](#limitations--best-practices)
 - [The water model is an illustration, not a prediction](#the-water-model-is-an-illustration-not-a-prediction)
@@ -141,6 +142,125 @@ flowchart LR
 **Low-memory mode (`auto` by default):** When a full scan would exceed 70 % of your RAM, `tabpore` automatically processes it slab by slab on disk (joining connected components across slabs with union-find and using an exact out-of-core distance transform). Automated tests verify voxel-for-voxel agreement with the in-memory pipeline.
 
 </details>
+
+---
+
+## Methods: Segmentation & Water Ingression
+
+### 1. Segmentation & Porosity
+
+#### A. Noise Estimation & Automatic Denoising
+From a random voxel sample across the scan (excluding any constant fill value outside the reconstruction circle), smoothed histogram modes identify the air peak $g_{\text{air}}$ and solid peak $g_{\text{solid}}$. Image noise $\sigma_{\text{noise}}$ is estimated from the outer flank of the air peak (a robust half-normal estimator that avoids partial-volume bias between air and solid):
+
+$$
+\sigma_{\text{noise}} = 1.4826 \cdot \operatorname{median}\!\left(\lvert g - g_{\text{air}} \rvert \;\middle|\; g < g_{\text{air}}\right), \qquad \text{CNR} = \frac{\lvert g_{\text{solid}} - g_{\text{air}} \rvert}{\sigma_{\text{noise}}}
+$$
+
+In `auto` mode, `tabpore` chooses **no filter** when $\text{CNR} \ge 8$, a **3D Gaussian filter** ($\sigma = 0.5\text{ voxel}$) when $2 \le \text{CNR} < 8$, and a **$3 \times 3 \times 3$ median filter** when $\text{CNR} < 2$.
+
+#### B. Air–Solid Threshold Selection ($T$)
+- **Otsu (default):** Selects the grey level $T$ maximizing between-class variance:
+
+$$
+T_{\text{Otsu}} = \arg\max_{T}\;\omega_0(T)\,\omega_1(T)\,\bigl(\mu_0(T) - \mu_1(T)\bigr)^2
+$$
+
+  where $\omega_0, \omega_1$ and $\mu_0, \mu_1$ are the voxel fractions and mean intensities below and above $T$.
+- **Multi-Otsu ($K = 3$ classes):** Maximizes $\sum_{k=1}^{3} \omega_k(\mu_k - \mu_T)^2$ and uses the lowest cut $T_1$ to separate air/pores from the least-dense solid phase (useful when dense API and lighter excipients form separate peaks).
+- **ISO-50:** Midpoint between the air and solid histogram peaks:
+
+$$
+T_{\text{ISO50}} = \frac{g_{\text{air}} + g_{\text{solid}}}{2}
+$$
+
+- **Interactive label-guided calibration (in the app):** Given user-clicked pixel samples for two adjacent intensity-ordered phases with means $\mu_1, \mu_2$ and standard deviations $s_1, s_2$, the boundary cut is placed at the dispersion-weighted midpoint:
+
+$$
+T_{1,2} = \frac{\mu_1 s_2 + \mu_2 s_1}{s_1 + s_2}
+$$
+
+#### C. Tablet Envelope, Pore Mask & Porosity Metrics
+Let $S = \{x : I(x) > T\}$ be solid voxels (or $I(x) < T$ when pores are bright), and let $S_{\max}$ be the largest 26-connected solid component. The bulk **tablet envelope** $E$ is formed by morphological closing with a 3D ball $B_{r_c}$ of physical radius $r_c = 100\,\mu\text{m}$ followed by 3D cavity filling:
+
+$$
+E = \operatorname{FillHoles}\!\left((S_{\max} \oplus B_{r_c}) \ominus B_{r_c}\right)
+$$
+
+Internal **pores** $P$ are non-solid voxels inside $E$ after removing tiny 26-connected noise clusters smaller than $N_{\min}$ (default $8\text{ voxels}$):
+
+$$
+P = \operatorname{RemoveSmall}_{< N_{\min}}\!\left(E \setminus S\right)
+$$
+
+Pores are split into **open pores** $P_{\text{open}}$ (6-connected pore clusters touching the exterior $\Omega \setminus E$) and **closed pores** $P_{\text{closed}} = P \setminus P_{\text{open}}$:
+
+$$
+\phi_{\text{total}} = \frac{|P|}{|E|}, \qquad \phi_{\text{open}} = \frac{|P_{\text{open}}|}{|E|}, \qquad \phi_{\text{closed}} = \frac{|P_{\text{closed}}|}{|E|}
+$$
+
+To quantify threshold uncertainty, $\phi_{\text{total}}$ is recomputed with $E$ held fixed at shifted thresholds:
+
+$$
+T(\delta) = T + \delta\,(g_{\text{solid}} - g_{\text{air}}), \qquad \delta \in \{-0.10,\,-0.05,\,0,\,+0.05,\,+0.10\}
+$$
+
+If tablet mass $m$ and true (skeletal) density $\rho_{\text{true}}$ are supplied, total and sub-resolution porosity are computed from the envelope volume $V_E$:
+
+$$
+\phi_{\text{density}} = 1 - \frac{m}{\rho_{\text{true}}\,V_E}, \qquad \phi_{\text{sub-res}} = \phi_{\text{density}} - \phi_{\text{total}}
+$$
+
+---
+
+### 2. Water Ingression Calculation (3D Channel Network)
+
+> **Reminder:** This capillary model is an **illustration** on the resolved, rigid pore space—not a prediction of real tablet wetting or disintegration time ([full assumptions & literature](#the-water-model-is-an-illustration-not-a-prediction)).
+
+#### A. 3D Channel Skeleton & Surface Inlets
+1. Open pores $P_{\text{open}}$ and closed pores $P_{\text{closed}}$ are thinned separately to 3D medial-axis centrelines (Lee et al., 1994), and short dead-end wall bumps ($\le r_{\text{junction}}$) are pruned unless they reach the surface.
+2. Each centreline voxel $u$ is assigned its local **inscribed pore radius** $r_u$ from the 3D Euclidean distance transform of pore space (clamped to $\ge 0.5\text{ voxel}$).
+3. **Surface inlets** ($T_u = 0$) are open centreline voxels whose inscribed sphere reaches within one voxel of the tablet exterior: $d_{\text{surface}}(u) - r_u < 1\text{ voxel}$.
+
+#### B. Step-by-Step Capillary (Lucas–Washburn) Arrival Time
+Each step between 26-connected neighbouring centreline voxels $u \to w$ is treated as a cylindrical tube of length $\Delta l = \|\mathbf{x}_w - \mathbf{x}_u\|_2$ and mean radius $r = \tfrac{1}{2}(r_u + r_w)$.
+
+With capillary driving pressure $P_c = \dfrac{2\gamma\cos\theta}{r}$ acting through the cumulative upstream hydraulic resistance $R_{\text{up}}(u)$ in series with the advancing liquid column $x \in [0, \Delta l]$, Hagen–Poiseuille flow gives:
+
+$$
+Q = \pi r^2 \frac{dx}{dt} = \frac{\dfrac{2\gamma\cos\theta}{r}}{R_{\text{up}}(u) + \dfrac{8\mu x}{\pi r^4}}
+$$
+
+Integrating from $x = 0$ to $x = \Delta l$ yields the exact transit time $\Delta t_{u \to w}$ across the step and the updated hydraulic resistance $R_{\text{up}}(w)$:
+
+$$
+\Delta t_{u \to w} = \frac{\pi r^3\,R_{\text{up}}(u)\,\Delta l}{2\gamma\cos\theta} + \frac{2\mu\,\Delta l^2}{\gamma r \cos\theta}
+$$
+
+$$
+R_{\text{up}}(w) = R_{\text{up}}(u) + \frac{8\mu\,\Delta l}{\pi r^4}
+$$
+
+Along a single uniform tube of radius $r$ and length $L$, summing these steps reproduces the classical Lucas–Washburn law exactly:
+
+$$
+L^2 = \frac{\gamma r \cos\theta}{2\mu}\,t
+$$
+
+Default fluid properties are water at $37\,^\circ\text{C}$ ($\gamma = 0.0700\text{ N/m}$, $\mu = 0.692\text{ mPa}\cdot\text{s}$, $\theta = 0^\circ$). Within the model, pore geometry sets the filling order and all times scale with $\dfrac{\mu}{\gamma\cos\theta}$.
+
+#### C. Network Propagation, Uptake Curve & Supply Volume
+- **Earliest arrival ($T_w$):** A Dijkstra priority queue propagates the front from all surface inlets ($T_u = 0$) so every reachable open centreline voxel receives its fastest arrival time $T_w = \min_{u \to w}\bigl(T_u + \Delta t_{u \to w}\bigr)$.
+- **Uptake curve ($f(t)$):** Each open pore voxel is assigned to its nearest open centreline voxel (3D Voronoi partition), giving each centreline node a pore volume $V_v$. The fraction of resolved open pore volume reached by time $t$ is:
+
+$$
+f(t) = \frac{\sum_{\{v \,:\, T_v \le t\}} V_v}{\sum_{v \in P_{\text{open}}} V_v}
+$$
+
+- **Channel supply volume ($V_{\text{fed}}$):** Summing $V_v$ back upstream along the arrival tree gives the total downstream pore volume fed through each node $u$:
+
+$$
+V_{\text{fed}}(u) = V_u + \sum_{w \,:\, \text{parent}(w) = u} V_{\text{fed}}(w)
+$$
 
 ---
 
