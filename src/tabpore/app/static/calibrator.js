@@ -110,11 +110,14 @@
     return [b1 * 4 + 2, b2 * 4 + 2];
   }
 
-  function sampleMean(grey, w, h, x, y) {
+  function sampleMean(grey, w, h, x, y, r = 0) {
+    if (!r || r <= 0) return grey[y * w + x];
     let sum = 0, n = 0;
-    for (let dy = -1; dy <= 1; dy++) {
+    const r2 = r * r;
+    for (let dy = -r; dy <= r; dy++) {
       const yy = y + dy; if (yy < 0 || yy >= h) continue;
-      for (let dx = -1; dx <= 1; dx++) {
+      for (let dx = -r; dx <= r; dx++) {
+        if (dx * dx + dy * dy > r2) continue;
         const xx = x + dx; if (xx < 0 || xx >= w) continue;
         sum += grey[yy * w + xx]; n++;
       }
@@ -123,7 +126,7 @@
   }
 
   function evaluateLabels(grey, w, h, points, samplePoint) {
-    const getG = samplePoint || (pt => sampleMean(grey, w, h, pt.x, pt.y));
+    const getG = samplePoint || (pt => sampleMean(grey, w, h, pt.x, pt.y, 0));
     const byClass = new Map();
     for (const pt of points) {
       const g = getG(pt);
@@ -169,7 +172,7 @@
       scanKey: null, zStart: 0, zEnd: 1, sliceZ: 0,
       slice: null, loading: false, error: null,
       viewMode: 'overlay', opacity: 0.55, splitPct: 50,
-      activeTool: 'ask', points: [], pending: null, hover: null,
+      activeTool: 'ask', sampleRadius: 0, points: [], pending: null, hover: null,
       methodOverride: null, // 'guided' when using user clicks
       prevMethod: 'otsu',
       guidedCuts: null, guidedClasses: null, appliedMsg: null,
@@ -194,10 +197,20 @@
 
       <div class="cal-grid">
         <div style="display:grid;gap:10px">
-          <div class="cal-tools" id="cal-tools">
+          <div class="cal-tools" id="cal-tools" style="margin-bottom:0">
             <span style="font-size:11px;color:var(--mute);margin-right:2px">Click action:</span>
             <button type="button" class="cal-tool active" data-tool="ask">Ask on click</button>
             ${CLASSES.map(c => `<button type="button" class="cal-tool" data-tool="${c.id}" title="${c.hint}"><i class="sw" style="background:${c.hex}"></i>${c.shortLabel}</button>`).join('')}
+          </div>
+          <div class="cal-size-row">
+            <div class="cal-size-pills" id="cal-sizes" role="group" aria-label="Click sample size">
+              <span style="font-size:11px;color:var(--mute);margin-right:2px">Sample circle:</span>
+              <button type="button" class="cal-sz active" data-r="0" title="Exact single pixel (no neighbor blending)">1 px</button>
+              <button type="button" class="cal-sz" data-r="1" title="3 px circular patch">3 px</button>
+              <button type="button" class="cal-sz" data-r="2" title="5 px circular patch">5 px</button>
+              <button type="button" class="cal-sz" data-r="3" title="7 px circular patch">7 px</button>
+            </div>
+            <span id="cal-sz-hint" style="font-size:11px;color:var(--mute)">Exact pixel (no neighbor bleed)</span>
           </div>
 
           <div class="cal-stage" id="cal-stage">
@@ -333,14 +346,15 @@
     function pointGrey(pt, curFil, denoiseMode) {
       const cfg = opts.getConfig();
       const mode = denoiseMode != null ? denoiseMode : cfg.denoise;
+      const r = st.sampleRadius;
       if (st.slice && pt.z === st.sliceZ && curFil) {
-        return sampleMean(curFil, st.slice.w, st.slice.h, pt.x, pt.y);
+        return sampleMean(curFil, st.slice.w, st.slice.h, pt.x, pt.y, r);
       }
       const sl = cache.get(st.scanKey + ':' + pt.z) || st.slice;
       if (!sl) return pt.g != null ? pt.g : 128;
       const raw = cfg.pores_are_bright ? sl.invGrey : sl.grey;
       const buf = applyDenoise(raw, sl.w, sl.h, mode);
-      return sampleMean(buf, sl.w, sl.h, pt.x, pt.y);
+      return sampleMean(buf, sl.w, sl.h, pt.x, pt.y, r);
     }
 
     function computeCurrentLabelEval(fil) {
@@ -595,12 +609,15 @@
         acc.style.color = ap >= 90 ? 'var(--ok)' : 'var(--o)';
       } else q('cal-acc-lbl').textContent = '';
 
-      // Interactive pins on current slice (click pin directly on canvas to unclick/remove)
+      // Interactive pins on current slice (compact hollow ring sized to sample patch; click to remove)
+      const diam = 2 * st.sampleRadius + 1;
+      const ringW = `max(9px,${((diam / w) * 100).toFixed(3)}%)`;
+      const ringH = `max(9px,${((diam / h) * 100).toFixed(3)}%)`;
       const pinsEl = q('cal-pins');
       pinsEl.innerHTML = st.points.map((pt, idx) => {
         if (pt.z !== st.sliceZ) return '';
         const c = BY_ID[pt.classId];
-        return `<button type="button" class="cal-pin" data-pin-id="${pt.id}" style="left:${((pt.x + 0.5) / w * 100).toFixed(2)}%;top:${((pt.y + 0.5) / h * 100).toFixed(2)}%;background:${c.hex}" title="Click to remove #${idx + 1} (${c.label})" aria-label="Remove #${idx + 1} ${c.label}"><span class="pin-n">${idx + 1}</span><span class="pin-x" aria-hidden="true">✕</span></button>`;
+        return `<button type="button" class="cal-pin" data-pin-id="${pt.id}" style="left:${((pt.x + 0.5) / w * 100).toFixed(2)}%;top:${((pt.y + 0.5) / h * 100).toFixed(2)}%;width:${ringW};height:${ringH};--pin-c:${c.hex}" title="Click to remove #${idx + 1} (${c.label})" aria-label="Remove #${idx + 1} ${c.label}"><span class="pin-n">${idx + 1}</span><span class="pin-x" aria-hidden="true">✕</span></button>`;
       }).join('');
       for (const b of pinsEl.querySelectorAll('[data-pin-id]')) {
         b.onclick = e => { e.stopPropagation(); removePoint(b.dataset.pinId); };
@@ -609,11 +626,12 @@
       // Pending click popover
       if (st.pending) {
         const pc = st.pending;
+        const pg = Math.round(sampleMean(fil, w, h, pc.x, pc.y, st.sampleRadius));
         const left = Math.max(4, Math.min(48, pc.pctX > 52 ? pc.pctX - 46 : pc.pctX + 3));
         const top = Math.max(4, Math.min(54, pc.pctY > 56 ? pc.pctY - 46 : pc.pctY + 3));
-        q('cal-pending').innerHTML = `<div class="cal-ring" style="left:${pc.pctX.toFixed(1)}%;top:${pc.pctY.toFixed(1)}%"></div>
+        q('cal-pending').innerHTML = `<div class="cal-ring" style="left:${pc.pctX.toFixed(1)}%;top:${pc.pctY.toFixed(1)}%;width:${ringW};height:${ringH}"></div>
           <div class="cal-pop" style="left:${left.toFixed(1)}%;top:${top.toFixed(1)}%">
-            <div class="cal-pop-h"><span>What is this?</span><span class="mono" style="color:#94A3B8;font-weight:400">grey ${toRaw(pc.g)}</span><button type="button" id="cal-pop-x" aria-label="Cancel" style="border:0;background:transparent;color:#94A3B8;cursor:pointer;padding:0">✕</button></div>
+            <div class="cal-pop-h"><span>What is this?</span><span class="mono" style="color:#94A3B8;font-weight:400">grey ${toRaw(pg)}</span><button type="button" id="cal-pop-x" aria-label="Cancel" style="border:0;background:transparent;color:#94A3B8;cursor:pointer;padding:0">✕</button></div>
             <div>${CLASSES.map(c => `<button type="button" class="cal-pop-btn" data-pick="${c.id}"><i class="sw" style="background:${c.hex}"></i><span>${c.label}</span></button>`).join('')}</div>
           </div>`;
         q('cal-pop-x').onclick = () => { st.pending = null; render(); };
@@ -722,6 +740,21 @@
         }
       };
     }
+    const SIZE_HINTS = {
+      0: 'Exact pixel (no neighbor bleed)',
+      1: '3 px circular patch (5 px)',
+      2: '5 px circular patch (13 px)',
+      3: '7 px circular patch (29 px)',
+    };
+    for (const b of q('cal-sizes').querySelectorAll('button')) {
+      b.onclick = () => {
+        st.sampleRadius = +b.dataset.r;
+        for (const x of q('cal-sizes').querySelectorAll('button')) x.classList.toggle('active', x === b);
+        q('cal-sz-hint').textContent = SIZE_HINTS[st.sampleRadius] || '';
+        if (st.methodOverride === 'guided') syncLabelsToSegmentation();
+        else render();
+      };
+    }
     q('cal-z').oninput = e => {
       st.sliceZ = +e.target.value;
       st.pending = null;
@@ -826,7 +859,8 @@
     function findNearPin(c) {
       if (!st.slice) return null;
       const {w, h} = st.slice;
-      let hit = null, bestD = 11; // 11px forgiving unclick radius in screen pixels
+      const pinR = Math.max(8, ((st.sampleRadius + 0.5) / w) * c.rectW + 3);
+      let hit = null, bestD = pinR;
       for (const pt of st.points) {
         if (pt.z !== st.sliceZ) continue;
         const px = ((pt.x + 0.5) / w) * c.rectW, py = ((pt.y + 0.5) / h) * c.rectH;
@@ -839,7 +873,7 @@
     cv.addEventListener('mousemove', e => {
       const c = coords(e), ls = st._lastSeg;
       if (!c || !ls) return;
-      const i = c.y * st.slice.w + c.x, g = ls.fil[i];
+      const i = c.y * st.slice.w + c.x, g = Math.round(sampleMean(ls.fil, st.slice.w, st.slice.h, c.x, c.y, st.sampleRadius));
       if (!ls.fullMode && !st.slice.mask[i]) {
         q('cal-probe-txt').textContent = `(${c.x}, ${c.y}) · Grey ${toRaw(g)} · Exterior air`; return;
       }
@@ -859,7 +893,7 @@
       if (st.activeTool !== 'ask') {
         addPoint({id: Date.now() + '-' + Math.random().toString(36).slice(2, 6), x: c.x, y: c.y, z: st.sliceZ, classId: st.activeTool});
       } else {
-        const g = Math.round(sampleMean(ls.fil, st.slice.w, st.slice.h, c.x, c.y));
+        const g = Math.round(sampleMean(ls.fil, st.slice.w, st.slice.h, c.x, c.y, st.sampleRadius));
         st.pending = {x: c.x, y: c.y, g, pctX: c.pctX, pctY: c.pctY};
         render();
       }
