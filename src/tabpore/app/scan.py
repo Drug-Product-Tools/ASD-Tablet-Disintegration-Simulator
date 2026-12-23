@@ -112,6 +112,7 @@ def inspect_scan(path: Path, load: dict | None = None, preview_px: int = 480, n_
         "shape_zyx": [Z, Y, X], "dtype": str(meta.dtype), "n_voxels": n, "size_bytes": size, "n_files": n_files,
         "voxel_size_um": meta.voxel_size_um, "voxel_size_source": meta.voxel_size_source, "notes": meta.notes,
         "grey_range": [float(vals.min()), float(vals.max())],
+        "display_range": [float(lo), float(hi)],
         "histogram": {"counts": hist.tolist(), "edges": [float(e) for e in edges]},
         "memory": {"in_memory_gb": round(in_memory_need_gb(n, cfg), 3), "ram_gb": round(ram, 1) if ram else None,
                    "low_memory_auto": bool(use_low_memory(cfg, (Z, Y, X))),
@@ -123,6 +124,75 @@ def inspect_scan(path: Path, load: dict | None = None, preview_px: int = 480, n_
     return info, previews
 
 
+def read_calibration_slice(
+    path: Path,
+    z: int,
+    load: dict | None = None,
+    max_px: int = 224,
+    display_range: tuple[float, float] | None = None,
+) -> dict:
+    """Read one horizontal slice downsampled to uint8 + approximate 2D tablet mask for live calibration."""
+    import base64
+    from PIL import Image
+    from scipy import ndimage
+    from skimage.filters import threshold_otsu
+
+    load = {k: v for k, v in (load or {}).items() if v not in (None, "", [])}
+    src = VolumeSource(path, **load)
+    try:
+        Z, Y, X = (int(s) for s in src.shape)
+        zi = max(0, min(Z - 1, int(z)))
+        pl = src.read(zi, zi + 1)[0].astype(np.float32)
+    finally:
+        src.close()
+
+    if display_range and len(display_range) == 2 and display_range[1] > display_range[0]:
+        lo, hi = float(display_range[0]), float(display_range[1])
+    else:
+        lo, hi = (float(v) for v in np.percentile(pl, [0.5, 99.5]))
+        if hi <= lo:
+            lo, hi = float(pl.min()), float(pl.max()) + 1.0
+
+    scale = min(1.0, max_px / max(X, Y))
+    w = max(16, round(X * scale))
+    h = max(16, round(Y * scale))
+    g = np.clip((pl - lo) / max(hi - lo, 1e-6) * 255.0 + 0.5, 0, 255).astype(np.uint8)
+    im = Image.fromarray(g, "L")
+    if im.size != (w, h):
+        im = im.resize((w, h), Image.BILINEAR)
+    arr = np.asarray(im, dtype=np.uint8)
+
+    # Approximate 2D tablet envelope (largest solid region, hole-filled and lightly closed)
+    try:
+        thr = threshold_otsu(arr)
+        solid = arr > thr
+        lbl, n_comp = ndimage.label(solid)
+        if n_comp > 0:
+            sizes = np.bincount(lbl.ravel())
+            sizes[0] = 0
+            mask = lbl == int(np.argmax(sizes))
+            r_px = max(2, min(8, round(min(w, h) * 0.025)))
+            yy, xx = np.ogrid[-r_px:r_px + 1, -r_px:r_px + 1]
+            disk = xx * xx + yy * yy <= r_px * r_px
+            mask = ndimage.binary_closing(mask, structure=disk)
+            mask = ndimage.binary_fill_holes(mask)
+        else:
+            mask = np.ones_like(arr, dtype=bool)
+    except Exception:
+        mask = np.ones_like(arr, dtype=bool)
+
+    return {
+        "z": zi,
+        "Z": Z,
+        "w": w,
+        "h": h,
+        "lo": lo,
+        "hi": hi,
+        "grey_b64": base64.b64encode(arr.tobytes()).decode("ascii"),
+        "mask_b64": base64.b64encode(mask.astype(np.uint8).tobytes()).decode("ascii"),
+    }
+
+
 def _png_size(data: bytes) -> tuple[int, int]:
     return int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
 
@@ -131,4 +201,4 @@ def estimate_minutes(n_voxels: int, cores: int) -> float:
     return n_voxels / 1e6 * SECONDS_PER_MVOXEL_2CORES * max(0.5, (2 / max(cores, 1)) ** 0.7) / 60
 
 
-__all__ = ["resolve_upload", "inspect_scan", "estimate_minutes"]
+__all__ = ["resolve_upload", "inspect_scan", "read_calibration_slice", "estimate_minutes"]

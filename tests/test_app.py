@@ -109,9 +109,12 @@ def test_upload_inspect_run_download_delete(app, scan):
     assert st == 200, info
     Z = info["shape_zyx"][0]
     assert info["voxel_size_source"] == "ImageJ TIFF metadata" and info["voxel_size_um"] > 0
+    assert len(info["display_range"]) == 2 and info["display_range"][1] > info["display_range"][0]
     for u in info["previews"].values():
         st, png = c("GET", u)
         assert st == 200 and png[:4] == b"\x89PNG"
+    st, sl = c("POST", "/api/slice", {"upload": up["id"], "z": Z // 2, "display_range": info["display_range"]})
+    assert st == 200 and sl["z"] == Z // 2 and sl["w"] > 0 and sl["h"] > 0 and sl["grey_b64"] and sl["mask_b64"]
     # no voxel size: refused before anything runs
     assert c("POST", "/api/runs", {"input": {"upload": up["id"]}, "settings": {}})[0] == 400
     assert c("POST", "/api/runs", {"input": {"upload": up["id"]}, "settings": {"voxel_size_um": 4, "nonsense": 1}})[0] == 400

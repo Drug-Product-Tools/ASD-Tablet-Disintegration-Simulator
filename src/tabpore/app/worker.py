@@ -90,6 +90,7 @@ def _headline(summary: dict) -> dict:
     p = summary.get("porosity") or {}
     net = summary.get("network") or {}
     ing = net.get("ingress") or {}
+    th = summary.get("threshold") or {}
     return {
         "total_percent": p.get("total_percent"), "open_percent": p.get("open_percent"),
         "closed_percent": p.get("closed_percent"), "core_percent": p.get("core_percent"),
@@ -97,6 +98,7 @@ def _headline(summary: dict) -> dict:
         "channel_length_mm": net.get("total_length_mm"), "t50_s": ing.get("t50_s"),
         "voxel_size_um": summary.get("voxel_size_um"), "runtime_s": summary.get("runtime_s"),
         "peak_memory_gb": (summary.get("memory") or {}).get("peak_gb"),
+        "cnr": th.get("contrast_to_noise"),
     }
 
 

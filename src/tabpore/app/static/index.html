@@ -3,229 +3,874 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>tabpore</title>
+<title>tabpore · Tablet Micro-CT Porosity Studio</title>
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<script>
+(function(){try{var t=localStorage.getItem('tabpore.theme');if(t==='dark'||(!t&&matchMedia('(prefers-color-scheme:dark)').matches))document.documentElement.classList.add('dark');}catch(e){}})();
+</script>
 <link rel="stylesheet" href="/static/app.css">
 <style>
-.lede{font-size:17px;color:var(--mute);margin-top:14px}
-.home-h{max-width:22ch}
-.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:14px}
-.drop{border:2px dashed var(--rule);border-radius:12px;padding:clamp(18px,3vw,34px);text-align:center;display:grid;gap:8px;justify-items:center;background:color-mix(in srgb,var(--panel) 60%,transparent);transition:border-color .15s,background .15s}
-.drop.over{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 8%,var(--panel))}
-.drop b{font:500 22px/1.2 "Space Grotesk",Inter,sans-serif}
-.drop .row{justify-content:center}
-.drop small{max-width:62ch}
-#new{margin-top:28px}
-.newh{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:baseline;justify-content:space-between;margin-bottom:12px}
-.newh h2{font-size:clamp(22px,2.4vw,28px)}
-.steps{list-style:none;margin:14px 0 0;padding:0;display:grid;gap:4px}
-.steps li{display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:10px;align-items:center;min-height:34px;color:var(--mute)}
-.steps li.done{color:var(--ink)}.steps li.now{color:var(--ink);font-weight:600}
-.steps li .ic{display:grid;place-items:center;width:22px;height:22px;border-radius:50%;border:1.5px solid var(--rule);font-size:13px}
-.steps li.done .ic{background:var(--ok);border-color:var(--ok);color:var(--bg)}
-.steps li.now .ic{border:2px solid var(--rule);border-top-color:var(--acc);animation:spin 1s linear infinite}
-.steps li span:last-child{font-size:14px;font-variant-numeric:tabular-nums;color:var(--mute);font-weight:400}
-.facts{display:flex;flex-wrap:wrap;gap:6px 22px;font-size:15px;color:var(--mute);margin:4px 0 16px}
-.facts b{color:var(--ink);font-weight:600}
-.setup{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:22px 32px;align-items:start}
-@media (max-width:860px){.setup{grid-template-columns:minmax(0,1fr)}}
-.pvs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:14px}
-.pvs figure{margin:0}
-.pvs figcaption{font-size:14px;color:var(--mute);margin-top:6px}
-.pv{position:relative;background:var(--stage);border-radius:8px;overflow:hidden;touch-action:none;user-select:none}
-.pv img{display:block;width:100%;height:auto;image-rendering:auto}
-.pv .shade{position:absolute;left:0;right:0;background:rgba(4,22,30,.62);pointer-events:none}
-.pv .hl{position:absolute;left:0;right:0;height:22px;margin-top:-11px;cursor:ns-resize;display:flex;align-items:center}
-.pv .hl::before{content:"";flex:1;height:2px;background:var(--acc);box-shadow:0 0 0 1px rgba(4,22,30,.5)}
-.pv .hl b{position:absolute;right:6px;font:600 12px Inter,sans-serif;color:#fff;background:var(--acc);border-radius:4px;padding:1px 6px}
-#hl-top b{top:14px}#hl-bot b{bottom:14px}
-.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:12px 18px}
-.fields label,.fs label{display:grid;gap:4px;font-size:15px;font-weight:600;align-content:start}
-.fields label small,.fs label small{font-weight:400}
-.fields label.ck,.fs label.ck{display:flex;align-items:center;gap:10px;font-weight:400;min-height:44px}
-details.more{margin-top:18px;border-top:1px solid var(--rule);padding-top:10px}
-details>summary{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:8px;font-weight:600;list-style:none}
-details>summary::-webkit-details-marker{display:none}
-details>summary::before{content:"";width:0;height:0;border-left:6px solid currentColor;border-top:5px solid transparent;border-bottom:5px solid transparent;transition:transform .15s}
-details[open]>summary::before{transform:rotate(90deg)}
-.fs{border:0;padding:0;margin:14px 0 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:12px 18px}
-.fs legend{font:600 14px Inter,sans-serif;color:var(--mute);text-transform:uppercase;letter-spacing:.04em;margin-bottom:6px;padding:0}
-.fs .wide{grid-column:1/-1}
-.fs .fs-note{grid-column:1/-1;margin:0;max-width:80ch}
-.est{margin-top:16px;font-size:15px;color:var(--mute);max-width:none}
-.runs{display:grid;gap:10px;margin-top:18px}
-.run{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1.4fr) auto;gap:8px 20px;align-items:center;background:var(--panel);border:1px solid var(--rule);border-radius:10px;padding:12px 16px}
-.run .nm{font-weight:600;overflow-wrap:anywhere}
-.run .nm a{text-decoration:none}.run .nm a:hover{text-decoration:underline}
-.run .sub{font-size:13px;color:var(--mute);display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;margin-top:2px}
-.run .nums{display:flex;flex-wrap:wrap;gap:2px 16px;font-variant-numeric:tabular-nums;font-size:15px}
-.run .nums b{font:500 20px/1.2 "Space Grotesk",Inter,sans-serif}
-.run .nums .o{color:var(--o)}.run .nums .c{color:var(--c)}
-.run .act{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
-.run .act .btn,.run .act button{min-height:38px;padding:0 12px;font-size:15px}
-@media (max-width:760px){.run{grid-template-columns:minmax(0,1fr)}.run .act{justify-content:flex-start}}
-.empty{color:var(--mute);margin-top:14px}
+/* Home */
+.home-stack{display:grid;gap:40px}
+.hero{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:32px;align-items:stretch}
+@media (max-width:960px){.hero{grid-template-columns:minmax(0,1fr)}}
+.hero-left{display:flex;flex-direction:column;justify-content:space-between;gap:24px;padding-block:6px}
+.kicker{font:400 12px/1.4 var(--font-mono);color:var(--mute)}
+.hero-h{font:600 clamp(28px,3.6vw,42px)/1.12 var(--font-display);letter-spacing:-.025em;color:var(--ink-strong);max-width:22ch;margin-top:10px}
+.hero-lede{font-size:15.5px;line-height:1.65;color:var(--ink-2);max-width:58ch;margin-top:14px}
+.hero-cta{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+.proof-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;padding-top:20px;border-top:1px solid var(--rule)}
+@media (max-width:600px){.proof-grid{grid-template-columns:minmax(0,1fr)}}
+.proof-val{font:600 17px/1.2 var(--font-mono);font-variant-numeric:tabular-nums;color:var(--ink-strong)}
+.proof-lbl{font-size:12px;color:var(--mute);margin-top:3px;line-height:1.4}
+
+.hero-right{display:flex;flex-direction:column;justify-content:space-between;gap:18px}
+.latest-box{display:flex;align-items:center;gap:16px}
+.latest-thumb{width:104px;height:104px;border-radius:10px;background:var(--stage);border:1px solid #1E293B;overflow:hidden;flex-shrink:0;display:grid;place-items:center;color:#64748B;font:500 11px var(--font-mono)}
+.latest-thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.latest-meta{min-width:0;display:grid;gap:4px}
+.latest-title{font-size:14px;font-weight:600;color:var(--ink-strong);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.latest-nums{font:400 12px/1.4 var(--font-mono);font-variant-numeric:tabular-nums;color:var(--ink-2)}
+.latest-nums .o{color:var(--o)}.latest-nums .c{color:var(--c)}
+.latest-links{display:flex;align-items:center;gap:10px;padding-top:4px;font-size:12px;font-weight:500}
+
+.qdrop{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;border:1.5px dashed var(--rule-2);border-radius:10px;padding:20px 18px;background:var(--surface-2);transition:border-color .15s,background .15s}
+.qdrop.over{border-color:var(--acc);background:var(--acc-soft)}
+.qdrop-title{font-size:13.5px;font-weight:600;color:var(--ink-strong);margin-top:8px}
+.qdrop-sub{font-size:12px;color:var(--mute);margin-top:4px;max-width:34ch;line-height:1.45}
+.qdrop-btns{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:14px}
+
+.sec-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:14px}
+.sec-head h2{font-size:17px;font-weight:600}
+.sec-head p{font-size:12.5px;color:var(--mute);margin-top:2px}
+.recent-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+@media (max-width:860px){.recent-grid{grid-template-columns:minmax(0,1fr)}}
+.rcard{text-align:left;display:flex;flex-direction:column;justify-content:space-between;gap:16px;background:var(--surface);border:1px solid var(--rule);border-radius:12px;padding:18px;cursor:pointer;text-decoration:none;color:inherit;transition:border-color .15s,transform .15s}
+.rcard:hover{border-color:var(--acc);text-decoration:none}
+.rcard-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.rcard-name{font-size:14px;font-weight:600;color:var(--ink-strong);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rcard:hover .rcard-name{color:var(--acc)}
+.rcard-sub{font:400 11.5px/1.4 var(--font-mono);color:var(--mute);margin-top:4px}
+.rcard-kpis{padding-top:12px;border-top:1px solid var(--rule);display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;font-family:var(--font-mono);font-variant-numeric:tabular-nums}
+.rcard-kpis small{display:block;font-family:var(--font-sans);font-size:11px;color:var(--mute)}
+.rcard-kpis b{font-size:15px;font-weight:600;color:var(--ink-strong)}
+.rcard-kpis .o b{color:var(--o)}.rcard-kpis .c b{color:var(--c)}
+
+.wf-strip{padding-top:24px;border-top:1px solid var(--rule);display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px}
+@media (max-width:760px){.wf-strip{grid-template-columns:minmax(0,1fr)}}
+.wf-strip h3{font-size:13.5px;font-weight:600;margin-bottom:5px}
+.wf-strip p{font-size:12.5px;color:var(--mute);line-height:1.55}
+
+/* 5-Step Setup Wizard */
+.wiz-wrap{display:grid;gap:28px}
+.wiz-nav{max-width:920px;width:100%;margin-inline:auto}
+.wiz-steps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+@media (max-width:680px){.wiz-steps{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.wiz-steps button{width:100%;text-align:left;padding:10px 0 0;border:0;border-top:2px solid var(--rule);background:transparent;display:flex;align-items:center;gap:6px;font-size:12px;color:var(--mute);cursor:default;transition:border-color .15s,color .15s}
+.wiz-steps button.done{border-top-color:var(--env);color:var(--ink-2);cursor:pointer}
+.wiz-steps button.now{border-top-color:var(--acc);color:var(--ink-strong);font-weight:600}
+.wiz-steps button .num{font-family:var(--font-mono);font-weight:600}
+.wiz-steps button.done .num{color:var(--ok)}
+.wiz-steps button.now .num{color:var(--acc)}
+
+.wiz-narrow{max-width:760px;width:100%;margin-inline:auto}
+.wiz-wide{max-width:1060px;width:100%;margin-inline:auto}
+
+.drop-lg{border:2px dashed var(--rule-2);border-radius:12px;background:var(--surface);padding:clamp(32px,5vw,56px) 24px;text-align:center;transition:border-color .15s,background .15s}
+.drop-lg.over{border-color:var(--acc);background:var(--acc-soft)}
+.drop-ic{width:44px;height:44px;border-radius:10px;background:var(--surface-3);color:var(--ink-2);display:inline-grid;place-items:center;margin-bottom:14px}
+.drop-lg h2{font-size:18px;font-weight:600}
+.drop-lg .drop-sub{font-size:13.5px;color:var(--mute);max-width:46ch;margin:6px auto 0}
+.drop-lg .drop-acts{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin-top:22px}
+.drop-lg .drop-note{font-size:12px;color:var(--mute);max-width:52ch;margin:18px auto 0}
+
+/* Step 2 Crop & Calibrate */
+.inp-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:12px 18px;border-radius:12px;border:1px solid var(--rule);background:var(--surface);font:400 12px/1.4 var(--font-mono);color:var(--mute)}
+.inp-bar strong{color:var(--ink-strong)}
+.step2-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;align-items:stretch;margin-top:20px}
+@media (max-width:860px){.step2-grid{grid-template-columns:minmax(0,1fr)}}
+.crop-card{display:flex;flex-direction:column}
+.crop-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:4px}
+.crop-box{position:relative;flex:1;min-height:340px;width:100%;border-radius:10px;overflow:hidden;background:var(--stage);border:1px solid #1E293B;user-select:none;touch-action:none;margin-top:10px;display:grid;place-items:center}
+.crop-box img{display:block;width:100%;height:100%;object-fit:contain;max-height:420px}
+.crop-shade{position:absolute;left:0;right:0;background:rgba(2,6,23,.74);pointer-events:none}
+.crop-band{position:absolute;left:0;right:0;background:rgba(251,191,36,.06);pointer-events:none}
+.crop-hl{position:absolute;left:0;right:0;height:32px;display:flex;align-items:center;cursor:ns-resize;z-index:10}
+.crop-hl::before{content:"";width:100%;height:3px;background:#FBBF24;box-shadow:0 0 10px rgba(245,158,11,.85);transition:background .12s,box-shadow .12s}
+.crop-hl:hover::before,.crop-hl:focus-visible::before,.crop-hl.drag::before{background:#FDE68A;box-shadow:0 0 14px rgba(251,191,36,.95)}
+.crop-hl b{position:absolute;left:50%;transform:translateX(-50%);background:#FBBF24;color:#020617;padding:2px 8px;border-radius:4px;font:600 10.5px/1.3 var(--font-mono);box-shadow:0 2px 6px rgba(0,0,0,.45);white-space:nowrap}
+.crop-hl:focus-visible{outline:none}
+.crop-hl:focus-visible b{outline:2px solid #fff;outline-offset:1px}
+#hl-top{transform:translateY(-50%)}
+#hl-bot{transform:translateY(50%)}
+
+.form-stack{display:grid;gap:16px}
+.field{display:grid;gap:6px;align-content:start}
+.field>span,.field>label-t{font-size:12px;font-weight:500;color:var(--ink-2)}
+.field small{font-size:11.5px;color:var(--mute);line-height:1.4}
+.grid-2col{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.grid-3col{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+@media (max-width:600px){.grid-2col,.grid-3col{grid-template-columns:minmax(0,1fr)}}
+.wiz-foot{margin-top:20px;padding-top:16px;border-top:1px solid var(--rule);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
+
+/* Step 3 Goals */
+.goal-q{display:grid;gap:10px}
+.goal-q-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.goal-q-head h3{font-size:14px;font-weight:600}
+.goal-q-head span{font:400 11.5px var(--font-mono);color:var(--mute)}
+.goal-opts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+@media (max-width:600px){.goal-opts{grid-template-columns:minmax(0,1fr)}}
+.goal-card{text-align:left;border:1px solid var(--rule);border-radius:11px;padding:16px;background:var(--surface-2);cursor:pointer;transition:border-color .15s,background .15s,box-shadow .15s}
+.goal-card:hover{border-color:var(--rule-2)}
+.goal-card[aria-checked="true"]{border-color:var(--acc);background:var(--acc-soft);box-shadow:0 0 0 1px var(--acc-border)}
+.goal-card-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.goal-card-top b{font-size:14px;color:var(--ink-strong)}
+.goal-radio{width:17px;height:17px;border-radius:50%;border:1.5px solid var(--rule-2);display:inline-grid;place-items:center;font-size:10px;color:#fff;flex-shrink:0}
+.goal-card[aria-checked="true"] .goal-radio{border-color:var(--acc);background:var(--acc)}
+.goal-card p{font-size:12px;color:var(--mute);margin-top:6px;line-height:1.5}
+
+/* Step 4 Calibrator & Parameter Tabs */
+.cal-box{border:1px solid var(--rule);border-radius:12px;background:var(--surface-2);padding:18px;display:grid;gap:16px}
+.cal-head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:12px}
+.cal-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;align-items:start}
+@media (max-width:900px){.cal-grid{grid-template-columns:minmax(0,1fr)}}
+.cal-tools{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:10px}
+.cal-tool{display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 9px;border-radius:6px;border:1px solid var(--rule-2);background:var(--surface);color:var(--ink-2);font-size:11.5px;font-weight:500;cursor:pointer;transition:border-color .12s,background .12s}
+.cal-tool.active{border-color:var(--acc);background:var(--acc-soft);color:var(--acc);font-weight:600}
+.cal-tool.cls-active{border-color:var(--ink-strong);color:var(--ink-strong);font-weight:600}
+.cal-stage{position:relative;aspect-ratio:1;width:100%;border-radius:10px;overflow:hidden;background:var(--stage);border:1px solid var(--rule-2);user-select:none}
+.cal-stage canvas{width:100%;height:100%;display:block;cursor:crosshair}
+.cal-split-bar{position:absolute;top:0;bottom:0;width:24px;transform:translateX(-50%);cursor:ew-resize;display:flex;align-items:center;justify-content:center;z-index:10}
+.cal-split-bar::before{content:"";width:2px;height:100%;background:rgba(255,255,255,.9);box-shadow:0 0 8px rgba(0,0,0,.8)}
+.cal-split-knob{position:absolute;top:50%;transform:translateY(-50%);width:22px;height:28px;border-radius:5px;background:#fff;color:#020617;font:700 10px/1 var(--font-mono);display:grid;place-items:center;box-shadow:0 2px 6px rgba(0,0,0,.45)}
+.cal-tag{position:absolute;top:8px;padding:2px 7px;border-radius:4px;background:rgba(2,6,23,.78);color:#E2E8F0;font:500 10px/1.3 var(--font-mono);pointer-events:none}
+.cal-tag.l{left:8px}.cal-tag.r{right:8px}
+.cal-probe{position:absolute;left:8px;right:8px;bottom:8px;display:flex;align-items:center;justify-content:space-between;gap:8px;pointer-events:none}
+.cal-probe span{padding:2px 7px;border-radius:4px;background:rgba(2,6,23,.82);color:#E2E8F0;font:400 10.5px/1.4 var(--font-mono);font-variant-numeric:tabular-nums}
+.cal-pin{position:absolute;transform:translate(-50%,-50%);width:17px;height:17px;border-radius:50%;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.85);color:#fff;font:700 9px/1 var(--font-mono);display:grid;place-items:center;pointer-events:none;z-index:12}
+.cal-ring{position:absolute;transform:translate(-50%,-50%);width:20px;height:20px;border-radius:50%;border:2px solid #FDE047;box-shadow:0 0 10px rgba(251,191,36,.9);pointer-events:none;z-index:18}
+.cal-pop{position:absolute;z-index:25;width:196px;border-radius:9px;border:1px solid #334155;background:rgba(2,6,23,.96);color:#F1F5F9;padding:10px;box-shadow:0 10px 26px rgba(0,0,0,.55);display:grid;gap:6px}
+.cal-pop-h{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11px;font-weight:600}
+.cal-pop-btn{width:100%;display:flex;align-items:center;gap:8px;padding:5px 7px;border:0;border-radius:6px;background:transparent;color:#F1F5F9;font-size:11.5px;text-align:left;cursor:pointer}
+.cal-pop-btn:hover{background:#1E293B}
+.cal-card{border:1px solid var(--rule);border-radius:10px;background:var(--surface);padding:14px;display:grid;gap:12px}
+.cal-hist{width:100%;height:78px;border-radius:6px;background:var(--surface-2);border:1px solid var(--rule);display:block}
+.phase-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+@media (max-width:560px){.phase-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.phase-chip{border:1px solid var(--rule);border-radius:7px;background:var(--surface-2);padding:6px 8px}
+.phase-chip .lbl{display:flex;align-items:center;gap:5px;font-size:10.5px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.phase-chip b{display:block;font:600 12.5px/1.3 var(--font-mono);color:var(--ink-strong);margin-top:2px}
+.lbl-chips{display:flex;flex-wrap:wrap;gap:6px;max-height:90px;overflow:auto}
+.lbl-chip{display:inline-flex;align-items:center;gap:5px;padding:3px 7px;border-radius:6px;border:1px solid var(--rule-2);background:var(--surface-2);font-size:11px}
+.lbl-chip button{border:0;background:transparent;padding:0;color:var(--mute);cursor:pointer;line-height:1}
+.lbl-chip button:hover{color:var(--ink-strong)}
+.rec-box{border:1px solid var(--acc-border);border-radius:9px;background:var(--acc-soft);padding:12px;display:grid;gap:10px}
+.rec-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;font:400 10.5px var(--font-mono)}
+.rec-stat{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:4px 8px;border-radius:5px;background:var(--surface);border:1px solid var(--rule)}
+
+.ptab-bar{display:flex;flex-wrap:wrap;gap:4px;padding:4px;border-radius:10px;background:var(--surface-3);border:1px solid var(--rule)}
+.ptab-bar button{flex:1;min-width:110px;height:32px;padding:0 12px;border:0;border-radius:7px;background:transparent;color:var(--mute);font:500 12.5px/1 var(--font-sans);cursor:pointer;white-space:nowrap}
+.ptab-bar button.active{background:var(--surface);color:var(--ink-strong);box-shadow:var(--shadow-xs)}
+.ck-row{display:flex;align-items:center;gap:9px;font-size:13px;color:var(--ink-2);cursor:pointer;min-height:32px}
+
+/* Step 5 Review */
+.rev-dl{margin:0;display:grid}
+.rev-row{display:grid;grid-template-columns:11rem minmax(0,1fr);gap:6px 16px;padding:10px 0;border-bottom:1px solid var(--rule);align-items:baseline}
+.rev-row:last-child{border-bottom:0}
+.rev-row dt{font-size:12px;color:var(--mute)}
+.rev-row dd{margin:0;font:400 12.5px/1.5 var(--font-mono);color:var(--ink-strong);overflow-wrap:anywhere}
+@media (max-width:600px){.rev-row{grid-template-columns:minmax(0,1fr)}}
+
+/* Compare View */
+.tbl-wrap{overflow-x:auto}
+table.lab-tbl{width:100%;border-collapse:collapse;font-size:13px}
+table.lab-tbl th{padding:11px 16px;text-align:right;font:500 11.5px/1.3 var(--font-sans);color:var(--mute);background:var(--surface-2);border-bottom:1px solid var(--rule);white-space:nowrap}
+table.lab-tbl th:first-child,table.lab-tbl td:first-child{text-align:left}
+table.lab-tbl td{padding:11px 16px;text-align:right;border-bottom:1px solid var(--rule);font-family:var(--font-mono);font-variant-numeric:tabular-nums;color:var(--ink-2)}
+table.lab-tbl tr:last-child td{border-bottom:0}
+table.lab-tbl td:first-child{font-family:var(--font-sans);font-weight:500;color:var(--ink-strong)}
+table.lab-tbl tbody tr:hover{background:var(--surface-2)}
+.bar-track{position:relative;height:12px;border-radius:3px;background:var(--surface-3);overflow:hidden}
+.bar-fill{height:100%;background:var(--acc);transition:width .2s ease}
+.bar-ref{position:absolute;top:0;bottom:0;width:2px;background:var(--ink-strong)}
+
+/* Queue View */
+.steps-grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+@media (max-width:960px){.steps-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:560px){.steps-grid{grid-template-columns:minmax(0,1fr)}}
+.steps-grid li{border:1px solid var(--rule);border-radius:8px;padding:8px 11px;font:400 11.5px/1.4 var(--font-mono);color:var(--mute);display:flex;align-items:baseline;justify-content:space-between;gap:6px}
+.steps-grid li.done{color:var(--ok);border-color:var(--rule)}
+.steps-grid li.now{color:var(--acc);border-color:var(--acc);background:var(--acc-soft);font-weight:600}
+.run-row{padding:15px 20px;border-bottom:1px solid var(--rule);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px;transition:background .12s}
+.run-row:last-child{border-bottom:0}
+.run-row:hover{background:var(--surface-2)}
+.run-main{flex:1;min-width:220px;display:grid;gap:4px}
+.run-top{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.run-link{font-size:14px;font-weight:600;color:var(--ink-strong)}
+.run-link:hover{color:var(--acc)}
+.run-sub{font:400 11.5px/1.4 var(--font-mono);color:var(--mute);overflow-wrap:anywhere}
+.run-metrics{display:flex;align-items:center;gap:18px;font-family:var(--font-mono);font-variant-numeric:tabular-nums;flex-shrink:0}
+.run-metrics small{display:block;font-family:var(--font-sans);font-size:11px;color:var(--mute)}
+.run-metrics b{font-size:14px;font-weight:600;color:var(--ink-strong)}
+.run-metrics .o b{color:var(--o)}.run-metrics .c b{color:var(--c)}
+.run-acts{display:flex;align-items:center;gap:8px;flex-shrink:0}
+
+/* Browse modal */
 .br-path{display:flex;gap:8px;align-items:center}
-.br-list{list-style:none;margin:10px 0 0;padding:0;display:grid}
-.br-list li button{width:100%;justify-content:flex-start;border:0;border-radius:6px;background:transparent;min-height:40px;text-align:left}
-.br-list li button:hover,.br-list li button:focus-visible{background:var(--panel)}
-.br-list li .k{font-size:13px;color:var(--mute);margin-left:auto;font-variant-numeric:tabular-nums}
-.raw{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,120px),1fr));gap:10px 14px;margin-top:10px}
-.raw label{display:grid;gap:4px;font-size:14px;font-weight:600}
-#v-run h2{margin-top:4px;overflow-wrap:anywhere}
-.elapsed{font-variant-numeric:tabular-nums;color:var(--mute);font-size:15px}
+.br-list{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:2px}
+.br-list li button{width:100%;display:flex;align-items:center;gap:9px;padding:8px 10px;border:0;border-radius:7px;background:transparent;color:var(--ink);font-size:13px;text-align:left;cursor:pointer}
+.br-list li button:hover,.br-list li button:focus-visible{background:var(--surface-3)}
+.br-list li .k{margin-left:auto;font:400 11.5px var(--font-mono);color:var(--mute)}
 </style>
 </head>
 <body>
-<header class="topbar"><div class="wrap">
-<a class="brand" href="#"><i aria-hidden="true"></i>tabpore</a><span class="ver" id="ver"></span>
-<span class="sp"></span>
-<nav aria-label="App"><a href="#analyses">Your analyses</a><a class="btn primary" href="#new" id="nav-new">New analysis</a></nav>
-</div></header>
 
-<main>
-<div id="v-home">
-<section class="band" style="padding-bottom:12px"><div class="wrap">
-<h1 class="home-h">Porosity and water channels from a tablet micro-CT scan</h1>
-<p class="lede">Measure total, open and closed porosity, look through the tablet slice by slice and in 3D, and see how water would travel through its pores. Everything runs on this computer: your scans stay here.</p>
+<!-- Strict 3-Zone Top Bar -->
+<header class="topbar">
+  <div class="wrap">
+    <button type="button" class="brand" id="nav-brand">
+      <i class="brand-mark" aria-hidden="true"></i>
+      <span>tabpore</span>
+      <span class="brand-ver" id="ver"></span>
+    </button>
 
-<div id="new" class="card">
-<div class="newh"><h2>New analysis</h2><span class="note" id="ws-note"></span></div>
+    <nav class="topnav" aria-label="Primary">
+      <a href="/view" id="nav-results">Results</a>
+      <a href="#compare" id="nav-compare">Compare</a>
+      <a href="#queue" id="nav-queue">Queue <span class="nav-pill" id="nav-q-count" hidden>0</span></a>
+    </nav>
 
-<div id="pick">
-<div class="drop" id="drop">
-<b>Drop a scan here</b>
-<span>a folder of slice images (TIFF, PNG, BMP, JPEG), a multi-page TIFF, or a .mhd, .mha, .raw or .npy volume</span>
-<div class="row"><button type="button" id="b-folder">Choose a folder of slices</button><button type="button" id="b-files">Choose files</button><button type="button" id="b-local">Analyse it where it is</button></div>
-<small>Choosing or dropping copies the scan into tabpore’s folder. “Analyse it where it is” reads a file or folder on this computer without copying it, which is quicker for large scans.</small>
-</div>
-<input type="file" id="f-files" multiple hidden>
-<input type="file" id="f-folder" webkitdirectory multiple hidden>
-</div>
+    <button type="button" class="btn primary" id="nav-new">New analysis</button>
+  </div>
+</header>
 
-<div id="upl" hidden>
-<p><b id="upl-name"></b></p>
-<div class="prog" role="progressbar" aria-label="Copying the scan" id="upl-bar"><i></i></div>
-<p class="status" id="upl-text"></p>
-<div class="row"><button type="button" id="upl-cancel">Cancel</button></div>
-</div>
+<main class="main">
+  <div class="wrap">
+    <!-- Home theme toggle row -->
+    <div id="home-util" style="display:flex;justify-content:flex-end;margin-bottom:14px">
+      <button type="button" class="btn sm" data-theme-toggle aria-label="Toggle color theme"></button>
+    </div>
 
-<div id="insp" hidden><p class="row" style="margin:0"><span class="spin"></span><span id="insp-text">Reading the scan…</span></p></div>
+    <!-- Workspace Utility Bar (Setup / Compare / Queue) -->
+    <div id="ws-util" class="utilbar" hidden>
+      <div>
+        <h1 id="u-title"></h1>
+        <p class="sub" id="u-sub"></p>
+      </div>
+      <div class="actions">
+        <span class="mono" id="ws-note" style="font-size:11.5px;color:var(--mute)"></span>
+        <button type="button" class="btn sm" data-theme-toggle aria-label="Toggle color theme"></button>
+      </div>
+    </div>
 
-<div id="rawq" hidden>
-<p><b>This raw volume needs its size and data type.</b> They are usually in the scanner’s export notes or file name (for example <code>1146x1133x789x8bit</code>).</p>
-<div class="raw">
-<label>Width (X) <input type="number" id="r-x" min="1"></label>
-<label>Height (Y) <input type="number" id="r-y" min="1"></label>
-<label>Slices (Z) <input type="number" id="r-z" min="1"></label>
-<label>Data type <select id="r-dt"><option>uint8</option><option selected>uint16</option><option>int16</option><option>float32</option><option>uint32</option><option>int32</option><option>float64</option></select></label>
-<label>Header bytes <input type="number" id="r-h" min="0" value="0"></label>
-<label class="ck" style="display:flex;align-items:center;gap:8px;font-weight:400"><input type="checkbox" id="r-be">Big-endian</label>
-</div>
-<div class="row"><button type="button" class="primary" id="r-go">Read the scan</button><button type="button" class="quiet" id="r-back">Choose another scan</button></div>
-</div>
+    <!-- ==================== VIEW 0: HOME ==================== -->
+    <div id="v-home" class="home-stack">
+      <section class="hero">
+        <div class="hero-left">
+          <div>
+            <div class="kicker">Pharmaceutical micro-CT analysis · Local-first workstation</div>
+            <h1 class="hero-h">Porosity and water channels from tablet micro-CT scans</h1>
+            <p class="hero-lede">Quantify total, open (macro), and closed (micro) porosity, inspect synced orthogonal slices and 3D pore channels, and validate sensitivity across thresholds—without your scans ever leaving this computer.</p>
+          </div>
 
-<p class="err" id="pick-err" hidden></p>
+          <div style="display:grid;gap:22px">
+            <div class="hero-cta">
+              <button type="button" class="btn primary lg" id="h-start">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="6 3 20 12 6 21 6 3"/></svg>
+                Start new analysis
+              </button>
+              <a href="#compare" class="btn ghost lg">Compare &amp; validation →</a>
+            </div>
 
-<form id="setup" hidden novalidate>
-<div class="newh"><div><h3 id="s-name" style="margin:0;font-size:19px;overflow-wrap:anywhere"></h3><div class="facts" id="s-facts"></div></div><button type="button" class="quiet" id="s-change">Choose another scan</button></div>
-<div class="setup">
-<div class="pvs">
-<figure><div class="pv" id="pv-xz"><img alt="Side view of the scan" id="img-xz"><div class="shade" id="sh-top"></div><div class="shade" id="sh-bot"></div><div class="hl" id="hl-top" role="slider" tabindex="0" aria-label="Top of the analysed part"><b>top</b></div><div class="hl" id="hl-bot" role="slider" tabindex="0" aria-label="Bottom of the analysed part"><b>bottom</b></div></div><figcaption>Side view through the middle. Drag the pink lines to leave out a sample holder or empty slices.</figcaption></figure>
-<figure><div class="pv"><img alt="Middle slice of the scan" id="img-xy"></div><figcaption>The middle slice, seen from the top.</figcaption></figure>
-</div>
-<div>
-<div class="fields">
-<label>Sample name<input type="text" id="i-sample" autocomplete="off"></label>
-<label>Voxel size, µm<input type="number" id="i-vs" step="any" min="0" required><small id="vs-src"></small></label>
-<label>First slice<input type="number" id="i-z0" min="0" step="1"></label>
-<label>Last slice<input type="number" id="i-z1" min="0" step="1"></label>
-</div>
+            <div class="proof-grid">
+              <div>
+                <div class="proof-val">≤ 0.32 pp</div>
+                <div class="proof-lbl">Total porosity vs. published Dragonfly reference</div>
+              </div>
+              <div>
+                <div class="proof-val">4.0–4.6 GB</div>
+                <div class="proof-lbl">Peak RAM on 0.9B-voxel scans in slab mode</div>
+              </div>
+              <div>
+                <div class="proof-val">100% local</div>
+                <div class="proof-lbl">Reads TIFF stacks &amp; volumes in place</div>
+              </div>
+            </div>
+          </div>
+        </div>
 
-<details class="more" id="more"><summary>More settings</summary>
-<fieldset class="fs"><legend>Finding pores</legend>
-<label>Noise filter<select data-k="denoise"><option value="auto">Automatic, from the measured noise</option><option value="gaussian">Gaussian (light)</option><option value="median">Median (strong)</option><option value="none">None</option></select></label>
-<label>Threshold<select data-k="threshold_method" id="i-thr"><option value="otsu">Otsu (automatic)</option><option value="multiotsu">Multi-Otsu (air, two solids)</option><option value="iso50">Halfway between the peaks</option><option value="manual">A grey value I give</option></select></label>
-<label id="l-thrv" hidden>Grey value<input type="number" data-k="threshold_value" step="any"></label>
-<label>Smallest pore, voxels<input type="number" data-k="min_pore_voxels" min="1" step="1"><small>smaller specks count as noise</small></label>
-<label>Tablet outline, µm<input type="number" data-k="closing_radius_um" min="0" step="any"><small>radius of the ball that wraps the tablet; surface dips narrower than about twice this count as pores</small></label>
-<label class="ck"><input type="checkbox" data-k="pores_are_bright">Pores are brighter than the solid</label>
-<label class="ck"><input type="checkbox" data-k="envelope_mode" data-on="full" data-off="auto">The scan is a region inside a tablet (no air around it)</label>
-</fieldset>
-<fieldset class="fs"><legend>Porosity</legend>
-<label>Surface layer left out of the core, µm<input type="number" data-k="shell_exclusion_um" min="0" step="any"></label>
-<label>Tablet mass, mg<input type="number" data-k="tablet_mass_mg" min="0" step="any"><small>with the true density: porosity from density too</small></label>
-<label>True density, g/cm³<input type="number" data-k="true_density_g_cm3" min="0" step="any"></label>
-<label class="ck"><input type="checkbox" data-k="psd">Pore size distribution</label>
-</fieldset>
-<fieldset class="fs"><legend>Water channels</legend>
-<label class="ck"><input type="checkbox" data-k="network">Trace the channels through the pores</label>
-<label class="ck"><input type="checkbox" data-k="ingress">Illustrate how water could flow in through the resolved pores</label>
-<p class="note fs-note">A simple capillary model through the pores the scan resolves, which stay rigid and dry. It leaves out pores below the scan resolution, swelling, dissolution and cracking, so its times are not wetting or disintegration times. The liquid settings below only change its time scale.</p>
-<label>Surface tension, mN/m<input type="number" data-k="surface_tension_n_m" data-scale="1000" min="0" step="any"><small>water at 37 °C: 70.0</small></label>
-<label>Viscosity, mPa·s<input type="number" data-k="viscosity_pa_s" data-scale="1000" min="0" step="any"><small>water at 37 °C: 0.692</small></label>
-<label>Contact angle, °<input type="number" data-k="contact_angle_deg" min="0" max="89.9" step="any"><small>0 = water wets the solid completely</small></label>
-</fieldset>
-<fieldset class="fs"><legend>Memory and speed</legend>
-<label>Low-memory mode<select data-k="low_memory"><option value="auto">Automatic, when the scan is large</option><option value="true">On: work through the scan in slabs</option><option value="false">Off: whole scan in memory</option></select></label>
-<label>Working memory, GB<input type="number" data-k="memory_limit_gb" min="0.2" step="any" placeholder="2"><small>for the slabs in low-memory mode</small></label>
-<label>Average voxels<select data-k="bin_factor"><option value="1">No: full resolution</option><option value="2">2 × 2 × 2 (8× less data)</option><option value="3">3 × 3 × 3</option><option value="4">4 × 4 × 4</option></select><small>coarser voxels lose small pores</small></label>
-</fieldset>
-<fieldset class="fs"><legend>Extra outputs</legend>
-<label class="ck"><input type="checkbox" data-k="figures">Quality-check figures (PNG)</label>
-<label class="ck"><input type="checkbox" data-k="export_masks">Masks of the tablet and pores as TIFF stacks</label>
-<label class="ck"><input type="checkbox" data-k="html">Stand-alone 3D network page</label>
-</fieldset>
-<p class="note">Every setting is explained in the README; the defaults suit most tablet scans.</p>
-</details>
+        <!-- Right Hero Anchor: Latest Run + Quick Drop -->
+        <div class="card hero-right">
+          <div class="latest-box" id="h-latest">
+            <div class="latest-thumb" id="h-latest-thumb">NO RUNS</div>
+            <div class="latest-meta">
+              <div class="kicker" id="h-latest-kicker">Local workspace</div>
+              <div class="latest-title" id="h-latest-name">Ready for your first scan</div>
+              <div class="latest-nums" id="h-latest-nums">Drop slices or browse disk below</div>
+              <div class="latest-links" id="h-latest-links" hidden>
+                <a id="h-open-slices" href="#">Open slices</a>
+                <span style="color:var(--rule-2)">·</span>
+                <a id="h-open-3d" href="#">Open 3D channels</a>
+              </div>
+            </div>
+          </div>
 
-<p class="est" id="est"></p>
-<p class="err" id="start-err" hidden></p>
-<div class="row"><button type="submit" class="primary" id="b-start">Start the analysis</button></div>
-</div>
-</div>
-</form>
-</div>
-</div></section>
+          <div class="qdrop" id="h-drop">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" style="color:var(--mute)"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <div class="qdrop-title">Drop a micro-CT scan here</div>
+            <div class="qdrop-sub">TIFF/PNG/BMP/JPEG slice folder, multi-page TIFF, .mhd, .mha, .raw, or .npy volume</div>
+            <div class="qdrop-btns">
+              <button type="button" class="btn sm" id="h-b-folder">Choose folder</button>
+              <button type="button" class="btn sm" id="h-b-files">Choose files</button>
+              <button type="button" class="btn sm" id="h-b-local">Analyse in place</button>
+            </div>
+          </div>
+        </div>
+      </section>
 
-<section class="band" id="analyses"><div class="wrap">
-<h2>Your analyses</h2>
-<div class="runs" id="runs"></div>
-<p class="empty" id="runs-empty" hidden>Nothing yet: your analyses appear here, and stay until you delete them.</p>
-</div></section>
-</div>
+      <!-- Recent Analyses Grid -->
+      <section>
+        <div class="sec-head">
+          <div>
+            <h2>Your analyses</h2>
+            <p>Select a completed scan to inspect orthogonal slices, 3D water channels, and quality checks</p>
+          </div>
+          <a href="#queue" id="h-manage-q" style="font-size:12.5px;font-weight:500">Manage queue (0)</a>
+        </div>
+        <div class="recent-grid" id="h-recent"></div>
+        <div class="card" id="h-recent-empty" hidden style="text-align:center;color:var(--mute);font-size:13px;padding:28px">
+          No saved analyses yet. Start a new analysis above—results stay on this computer until you delete them.
+        </div>
+      </section>
 
-<section class="band" id="v-run" hidden><div class="wrap">
-<p style="margin:0"><a href="#analyses">← All analyses</a></p>
-<h2 id="r-title"></h2>
-<p class="note" id="r-sub" style="overflow-wrap:anywhere"></p>
-<div class="card" style="margin-top:16px">
-<div class="row" style="margin:0;justify-content:space-between"><span id="r-badge"></span><span class="elapsed" id="r-time"></span></div>
-<ol class="steps" id="r-steps"></ol>
-<div class="err" id="r-err" hidden></div>
-<div class="warn" id="r-warn" hidden></div>
-<div class="row"><a class="btn primary" id="r-open" hidden>Open the results</a><button type="button" class="danger" id="r-cancel" hidden>Stop the analysis</button><button type="button" id="r-again" hidden>Change the settings and run again</button></div>
-<details style="margin-top:14px"><summary style="cursor:pointer;min-height:40px;display:flex;align-items:center">Log</summary><pre class="log" id="r-log"></pre></details>
-</div>
-</div></section>
+      <!-- 3-Step Workflow Strip -->
+      <section class="wf-strip">
+        <div>
+          <h3>01. Load and crop</h3>
+          <p>Drop slices or read large multi-gigabyte scans in place. Drag the top and bottom bounds on the side view to exclude the sample holder.</p>
+        </div>
+        <div>
+          <h3>02. Calibrate and segment</h3>
+          <p>Test Otsu, Multi-Otsu, or point-and-click label calibration live on your scan slice before running full 3D segmentation and channel tracing.</p>
+        </div>
+        <div>
+          <h3>03. Inspect and export</h3>
+          <p>Explore synced orthogonal planes, 3D pore channels, and axial/radial profiles, or export VTK, CSV, and JSON bundles for downstream tools.</p>
+        </div>
+      </section>
+    </div>
+
+    <!-- ==================== VIEW 1: 5-STEP SETUP WIZARD ==================== -->
+    <div id="v-setup" class="wiz-wrap" hidden>
+      <nav class="wiz-nav" aria-label="Setup steps">
+        <ol class="wiz-steps" id="wiz-steps">
+          <li><button type="button" data-step="1"><span class="num">01</span><span>Input files</span></button></li>
+          <li><button type="button" data-step="2"><span class="num">02</span><span>Slice selection</span></button></li>
+          <li><button type="button" data-step="3"><span class="num">03</span><span>Analysis goals</span></button></li>
+          <li><button type="button" data-step="4"><span class="num">04</span><span>Parameters</span></button></li>
+          <li><button type="button" data-step="5"><span class="num">05</span><span>Review &amp; run</span></button></li>
+        </ol>
+      </nav>
+
+      <!-- STEP 1: INPUT FILES -->
+      <div id="step-1" class="wiz-narrow" style="display:grid;gap:16px">
+        <div id="pick">
+          <div class="drop-lg" id="drop">
+            <div class="drop-ic">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><polyline points="9 15 12 12 15 15"/></svg>
+            </div>
+            <h2>Drop your micro-CT scan files here</h2>
+            <p class="drop-sub">A folder of slice images (TIFF, PNG, BMP, JPEG), a multi-page TIFF, or a .mhd, .mha, .raw, or .npy volume.</p>
+            <div class="drop-acts">
+              <button type="button" class="btn primary lg" id="b-folder">Choose folder of slices</button>
+              <button type="button" class="btn lg" id="b-files">Choose volume file</button>
+              <button type="button" class="btn lg" id="b-local">Analyse in place</button>
+            </div>
+            <p class="drop-note">Everything runs locally on this computer. “Analyse in place” reads large multi-gigabyte scans directly from disk without copying.</p>
+          </div>
+        </div>
+
+        <div id="upl" class="card" hidden style="display:grid;gap:12px">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
+            <b id="upl-name" style="font-size:14px"></b>
+            <button type="button" class="btn sm" id="upl-cancel">Cancel</button>
+          </div>
+          <div class="prog" role="progressbar" aria-label="Copying scan files" id="upl-bar"><i></i></div>
+          <div class="mono" id="upl-text" style="font-size:12px;color:var(--mute)"></div>
+        </div>
+
+        <div id="insp" class="card" hidden style="display:flex;align-items:center;gap:12px">
+          <span class="spin"></span>
+          <span id="insp-text" style="font-size:13.5px">Reading the scan and making previews…</span>
+        </div>
+
+        <div id="rawq" class="card" hidden style="display:grid;gap:16px">
+          <div>
+            <h3 class="card-title">Raw volume dimensions required</h3>
+            <p class="card-sub">Enter the size and data type from your scanner export notes or file name (e.g. <code class="mono">1146x1133x789x8bit</code>).</p>
+          </div>
+          <div class="grid-3col">
+            <label class="field"><span>Width (X)</span><input type="number" id="r-x" min="1"></label>
+            <label class="field"><span>Height (Y)</span><input type="number" id="r-y" min="1"></label>
+            <label class="field"><span>Slices (Z)</span><input type="number" id="r-z" min="1"></label>
+            <label class="field"><span>Data type</span><select id="r-dt"><option>uint8</option><option selected>uint16</option><option>int16</option><option>float32</option><option>uint32</option><option>int32</option><option>float64</option></select></label>
+            <label class="field"><span>Header bytes</span><input type="number" id="r-h" min="0" value="0"></label>
+            <label class="ck-row" style="align-self:end"><input type="checkbox" id="r-be">Big-endian</label>
+          </div>
+          <div class="wiz-foot" style="margin-top:4px">
+            <button type="button" class="btn ghost" id="r-back">← Choose another scan</button>
+            <button type="button" class="btn primary" id="r-go">Read scan →</button>
+          </div>
+        </div>
+
+        <div class="banner-err" id="pick-err" hidden></div>
+      </div>
+
+      <!-- STEP 2: SLICE SELECTION & CALIBRATION -->
+      <div id="step-2" class="wiz-wide" hidden>
+        <div class="inp-bar">
+          <div id="s-facts"></div>
+          <button type="button" class="btn ghost sm" id="s-change" style="color:var(--acc)">Change input files</button>
+        </div>
+
+        <div class="step2-grid">
+          <div class="card crop-card">
+            <div class="crop-head">
+              <h3 class="card-title">Slice selection</h3>
+              <span class="mono" id="s-kept" style="font-size:12px;color:var(--mute)"></span>
+            </div>
+            <p class="card-sub">Drag the highlighted top and bottom lines to exclude a sample holder or empty slices.</p>
+            <div class="crop-box" id="pv-xz">
+              <img alt="Side view through middle of scan" id="img-xz">
+              <div class="crop-shade" id="sh-top" style="top:0"></div>
+              <div class="crop-shade" id="sh-bot" style="bottom:0"></div>
+              <div class="crop-band" id="sh-mid"></div>
+              <div class="crop-hl" id="hl-top" role="slider" tabindex="0" aria-label="Top slice bound"><b id="lbl-top">↕ Top</b></div>
+              <div class="crop-hl" id="hl-bot" role="slider" tabindex="0" aria-label="Bottom slice bound"><b id="lbl-bot">↕ Bottom</b></div>
+            </div>
+          </div>
+
+          <div class="card" style="display:flex;flex-direction:column;justify-content:space-between;gap:20px">
+            <div class="form-stack">
+              <div>
+                <h3 class="card-title" style="font-size:15px">Calibration &amp; crop bounds</h3>
+                <p class="card-sub">Confirm the sample identifier, physical voxel size, and slice bounds before choosing what you want to measure.</p>
+              </div>
+              <label class="field">
+                <span>Sample name</span>
+                <input type="text" id="i-sample" autocomplete="off">
+              </label>
+              <label class="field">
+                <span>Voxel size (µm)</span>
+                <input type="number" id="i-vs" step="any" min="0.0001" required>
+                <small id="vs-src"></small>
+              </label>
+              <div class="grid-2col">
+                <label class="field">
+                  <span>First slice (bottom)</span>
+                  <input type="number" id="i-z0" min="0" step="1">
+                </label>
+                <label class="field">
+                  <span>Last slice (top)</span>
+                  <input type="number" id="i-z1" min="0" step="1">
+                </label>
+              </div>
+              <div class="banner-err" id="s2-err" hidden></div>
+            </div>
+            <div class="wiz-foot" style="margin-top:0">
+              <button type="button" class="btn" id="s2-back">← Back</button>
+              <button type="button" class="btn primary" id="s2-next">Continue to analysis goals →</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- STEP 3: ANALYSIS GOALS -->
+      <div id="step-3" class="wiz-narrow" hidden>
+        <div class="card" style="display:grid;gap:26px">
+          <div>
+            <h2 class="card-title" style="font-size:16px">What are you looking for?</h2>
+            <p class="card-sub">Select the measurements you need for this tablet scan. Once both choices are selected, you can configure the analysis parameters.</p>
+          </div>
+
+          <div class="goal-q">
+            <div class="goal-q-head">
+              <h3>Pore measurements</h3>
+              <span id="g-pore-state">Required</span>
+            </div>
+            <div class="goal-opts" role="radiogroup" aria-label="Pore measurements">
+              <button type="button" class="goal-card" role="radio" aria-checked="false" data-pore-mode="2d">
+                <div class="goal-card-top"><b>2D only</b><span class="goal-radio"></span></div>
+                <p>Slice-by-slice porosity profiles, cross-sectional pore area, and axial depth trends. Faster and lighter on memory.</p>
+              </button>
+              <button type="button" class="goal-card" role="radio" aria-checked="false" data-pore-mode="2d3d">
+                <div class="goal-card-top"><b>2D and 3D</b><span class="goal-radio"></span></div>
+                <p>Full 3D volumetric open/closed porosity, local-thickness pore size distribution, and connected 3D pore channel network.</p>
+              </button>
+            </div>
+          </div>
+
+          <div class="goal-q">
+            <div class="goal-q-head">
+              <h3>Water model</h3>
+              <span id="g-water-state">Required</span>
+            </div>
+            <div class="goal-opts" role="radiogroup" aria-label="Water model">
+              <button type="button" class="goal-card" role="radio" aria-checked="false" data-water-mode="yes">
+                <div class="goal-card-top"><b>Yes</b><span class="goal-radio"></span></div>
+                <p>Run the illustrative capillary ingress model (Lucas–Washburn wicking curve &amp; channel penetration timescales) using fluid properties.</p>
+              </button>
+              <button type="button" class="goal-card" role="radio" aria-checked="false" data-water-mode="no">
+                <div class="goal-card-top"><b>No</b><span class="goal-radio"></span></div>
+                <p>Skip capillary water ingress modeling and output structural pore measurements only.</p>
+              </button>
+            </div>
+            <p id="g-water-note" hidden style="font-size:12px;color:var(--o)">Enabling the water model also traces the 3D open-channel skeleton required for capillary transport calculations.</p>
+          </div>
+
+          <div class="wiz-foot" style="margin-top:0">
+            <button type="button" class="btn" id="s3-back">← Back to slice selection</button>
+            <div style="display:flex;align-items:center;gap:12px">
+              <span id="s3-hint" style="font-size:12px;color:var(--mute)">Select both options to set parameters</span>
+              <button type="button" class="btn primary" id="s3-next" disabled>Set parameters →</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- STEP 4: ANALYSIS PARAMETERS + INTERACTIVE SLICE CALIBRATOR -->
+      <div id="step-4" class="wiz-wide" hidden>
+        <div class="card" style="display:grid;gap:22px">
+          <div style="display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:12px">
+            <div>
+              <h2 class="card-title" style="font-size:16px">Analysis parameters</h2>
+              <p class="card-sub">
+                Configured for <strong id="p-goal-pore" style="color:var(--ink-strong)"></strong> pore measurements · Water model: <strong id="p-goal-water" style="color:var(--ink-strong)"></strong>.
+                <button type="button" id="p-change-goals" style="border:0;background:transparent;color:var(--acc);font:500 12px var(--font-sans);cursor:pointer;padding:0 4px">Change</button>
+              </p>
+            </div>
+            <button type="button" class="btn ghost sm" id="p-reset">Reset defaults</button>
+          </div>
+
+          <!-- Interactive Slice Calibrator Workbench (mounted by calibrator.js) -->
+          <div id="calibrator-root" class="cal-box"></div>
+
+          <!-- Parameter Tabs -->
+          <div class="ptab-bar" role="tablist" aria-label="Parameter groups" id="ptab-bar">
+            <button type="button" role="tab" aria-selected="true" class="active" data-ptab="pores">Finding pores</button>
+            <button type="button" role="tab" aria-selected="false" data-ptab="porosity">Porosity</button>
+            <button type="button" role="tab" aria-selected="false" data-ptab="water" id="ptab-water-btn">Water model</button>
+            <button type="button" role="tab" aria-selected="false" data-ptab="perf">Memory &amp; outputs</button>
+          </div>
+
+          <form id="setup" novalidate style="min-height:190px">
+            <!-- Tab 1: Finding pores -->
+            <div data-ppanel="pores" class="grid-2col">
+              <label class="field">
+                <span>Noise filter</span>
+                <select data-k="denoise" id="i-denoise">
+                  <option value="auto">Automatic (from measured CNR)</option>
+                  <option value="gaussian">Gaussian σ = 0.5 (light)</option>
+                  <option value="median">Median 3×3×3 (strong)</option>
+                  <option value="none">None</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Threshold method</span>
+                <select data-k="threshold_method" id="i-thr">
+                  <option value="otsu">Otsu (automatic)</option>
+                  <option value="multiotsu">Multi-Otsu (air + 2 solids)</option>
+                  <option value="iso50">Halfway between peaks (ISO-50)</option>
+                  <option value="manual">Manual grey value</option>
+                </select>
+              </label>
+              <label class="field" id="l-thrv" hidden>
+                <span>Manual grey value</span>
+                <input type="number" data-k="threshold_value" id="i-thrv" step="any">
+                <small id="thrv-hint">Raw intensity threshold applied to the scan volume</small>
+              </label>
+              <label class="field">
+                <span>Envelope closing radius (µm)</span>
+                <input type="number" data-k="closing_radius_um" min="0" step="any">
+                <small>Physical ball radius wrapping the tablet surface; dips narrower than ~2× count as pores</small>
+              </label>
+              <label class="field">
+                <span>Smallest pore (voxels)</span>
+                <input type="number" data-k="min_pore_voxels" id="i-minpore" min="1" step="1">
+                <small>Smaller specks are treated as noise</small>
+              </label>
+              <div style="grid-column:1/-1;display:flex;flex-wrap:wrap;gap:10px 24px;padding-top:4px">
+                <label class="ck-row"><input type="checkbox" data-k="pores_are_bright" id="i-bright">Pores are brighter than the solid</label>
+                <label class="ck-row"><input type="checkbox" data-k="envelope_mode" id="i-roi" data-on="full" data-off="auto">Scan is a region inside a tablet (no exterior air)</label>
+              </div>
+            </div>
+
+            <!-- Tab 2: Porosity -->
+            <div data-ppanel="porosity" class="grid-2col" hidden>
+              <label class="field">
+                <span>Surface layer excluded from core (µm)</span>
+                <input type="number" data-k="shell_exclusion_um" min="0" step="any">
+              </label>
+              <label class="field">
+                <span>Tablet mass (mg, optional)</span>
+                <input type="number" data-k="tablet_mass_mg" min="0" step="any">
+                <small>Provide with true density to also compute density-based porosity</small>
+              </label>
+              <label class="field">
+                <span>True density (g/cm³, optional)</span>
+                <input type="number" data-k="true_density_g_cm3" min="0" step="any">
+              </label>
+              <div style="display:flex;align-items:center;padding-top:16px">
+                <label class="ck-row"><input type="checkbox" data-k="psd" id="i-psd">Compute 3D local-thickness pore size distribution</label>
+              </div>
+            </div>
+
+            <!-- Tab 3: Water model -->
+            <div data-ppanel="water" hidden style="display:grid;gap:16px">
+              <div style="display:flex;flex-wrap:wrap;gap:10px 24px">
+                <label class="ck-row"><input type="checkbox" data-k="network" id="i-net">Trace 3D pore channel skeleton</label>
+                <label class="ck-row"><input type="checkbox" data-k="ingress" id="i-ing">Illustrative capillary ingress model</label>
+              </div>
+              <p style="font-size:12px;color:var(--mute);max-width:78ch">A simple capillary model through the pores the scan resolves, which stay rigid and dry. It leaves out sub-resolution pores, swelling, dissolution, and cracking—its times are not wetting or disintegration times.</p>
+              <div class="grid-3col">
+                <label class="field"><span>Surface tension (mN/m)</span><input type="number" data-k="surface_tension_n_m" data-scale="1000" min="0" step="any" data-water-field><small>Water at 37 °C: 70.0</small></label>
+                <label class="field"><span>Viscosity (mPa·s)</span><input type="number" data-k="viscosity_pa_s" data-scale="1000" min="0" step="any" data-water-field><small>Water at 37 °C: 0.692</small></label>
+                <label class="field"><span>Contact angle (°)</span><input type="number" data-k="contact_angle_deg" min="0" max="89.9" step="any" data-water-field><small>0 = complete wetting</small></label>
+              </div>
+            </div>
+
+            <!-- Tab 4: Memory & outputs -->
+            <div data-ppanel="perf" class="grid-2col" hidden>
+              <label class="field">
+                <span>Low-memory mode</span>
+                <select data-k="low_memory" id="i-lowmem">
+                  <option value="auto">Automatic (slab mode when &gt;70% RAM)</option>
+                  <option value="true">On: process scan in slabs</option>
+                  <option value="false">Off: hold whole scan in RAM</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Working memory limit (GB)</span>
+                <input type="number" data-k="memory_limit_gb" id="i-memlim" min="0.2" step="any" placeholder="2">
+                <small>Target working memory for slabs in low-memory mode</small>
+              </label>
+              <label class="field">
+                <span>Voxel binning</span>
+                <select data-k="bin_factor" id="i-bin">
+                  <option value="1">1× (native full resolution)</option>
+                  <option value="2">2 × 2 × 2 (8× less data; loses tiny pores)</option>
+                  <option value="3">3 × 3 × 3</option>
+                  <option value="4">4 × 4 × 4</option>
+                </select>
+              </label>
+              <div style="grid-column:1/-1;display:flex;flex-wrap:wrap;gap:10px 24px;padding-top:4px">
+                <label class="ck-row"><input type="checkbox" data-k="figures">QC figures (PNG)</label>
+                <label class="ck-row"><input type="checkbox" data-k="export_masks">Export TIFF masks</label>
+                <label class="ck-row" id="l-html"><input type="checkbox" data-k="html">Standalone 3D network HTML</label>
+              </div>
+            </div>
+          </form>
+
+          <div class="banner-err" id="s4-err" hidden></div>
+
+          <div class="wiz-foot" style="margin-top:0">
+            <button type="button" class="btn" id="s4-back">← Back to goals</button>
+            <button type="button" class="btn primary" id="s4-next">Review &amp; run →</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- STEP 5: REVIEW & RUN -->
+      <div id="step-5" class="wiz-narrow" hidden>
+        <div class="card" style="display:grid;gap:20px">
+          <div>
+            <h2 class="card-title" style="font-size:16px">Review configuration &amp; run</h2>
+            <p class="card-sub">Verify the scan summary and resource estimate before starting the local analysis worker.</p>
+          </div>
+
+          <dl class="rev-dl" id="rev-dl"></dl>
+          <div class="banner-err" id="start-err" hidden></div>
+
+          <div class="wiz-foot" style="margin-top:0">
+            <button type="button" class="btn" id="s5-back">← Back to parameters</button>
+            <button type="button" class="btn primary lg" id="b-start">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="6 3 20 12 6 21 6 3"/></svg>
+              Start analysis
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== VIEW 2: COMPARE & VALIDATION ==================== -->
+    <div id="v-compare" hidden style="display:grid;gap:24px">
+      <!-- Dynamic User Runs Comparison -->
+      <div class="card-flush" id="cmp-user-card" hidden>
+        <div class="card-head">
+          <div>
+            <h2 class="card-title">Your completed analyses</h2>
+            <p class="card-sub">Side-by-side comparison of completed runs in your local workspace</p>
+          </div>
+          <span class="mono" id="cmp-user-count" style="font-size:12px;color:var(--mute)"></span>
+        </div>
+        <div class="tbl-wrap">
+          <table class="lab-tbl" id="cmp-user-tbl"></table>
+        </div>
+      </div>
+
+      <!-- Published Literature Validation Reference -->
+      <div class="card-flush">
+        <div class="card-head">
+          <div>
+            <h2 class="card-title">Literature validation reference</h2>
+            <p class="card-sub">Benchmarked against published Dragonfly manual-refined analyses of SLS carvedilol tablets in Kollidon VA64 at 10 µm (Ghanizadeh Tabriz et al., Pharmaceutics 2023)</p>
+          </div>
+        </div>
+        <div class="tbl-wrap">
+          <table class="lab-tbl">
+            <thead>
+              <tr>
+                <th>Metric</th>
+                <th>Scan A Authors</th>
+                <th style="color:var(--ink-strong)">Scan A tabpore</th>
+                <th>Scan B Authors</th>
+                <th style="color:var(--ink-strong)">Scan B tabpore</th>
+                <th>Agreement</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td>Filled tablet volume (mm³)</td><td>466.05</td><td style="font-weight:600;color:var(--ink-strong)">468.92</td><td>449.76 / 449.25</td><td style="font-weight:600;color:var(--ink-strong)">452.60</td><td style="color:var(--ok)">+0.6% to +0.7%</td></tr>
+              <tr><td>Total porosity (%)</td><td>28.37%</td><td style="font-weight:600;color:var(--ink-strong)">28.05%</td><td>21.98 / 22.08%</td><td style="font-weight:600;color:var(--ink-strong)">22.22%</td><td style="color:var(--ok)">≤ 0.32 pp</td></tr>
+              <tr><td>Open ↔ macro porosity (%)</td><td>21.82%</td><td style="font-weight:600;color:var(--ink-strong)">21.95%</td><td>15.07 / 15.11%</td><td style="font-weight:600;color:var(--ink-strong)">15.79%</td><td style="color:var(--ok)">≤ 0.72 pp</td></tr>
+              <tr><td>Closed ↔ micro porosity (%)</td><td>6.56%</td><td style="font-weight:600;color:var(--ink-strong)">6.10%</td><td>6.91 / 6.97%</td><td style="font-weight:600;color:var(--ink-strong)">6.44%</td><td style="color:var(--ok)">≤ 0.53 pp</td></tr>
+              <tr><td>Isolated pores ≥ 9 voxels</td><td>594,035</td><td style="font-weight:600;color:var(--ink-strong)">493,016</td><td>537,212 / 544,661</td><td style="font-weight:600;color:var(--ink-strong)">464,444</td><td style="color:var(--ok)">−13% to −17%</td></tr>
+              <tr><td>Runtime · Peak RAM (2 cores)</td><td>Manual</td><td style="font-weight:600;color:var(--ink-strong)">15 min · 4.6 GB</td><td>Manual</td><td style="font-weight:600;color:var(--ink-strong)">16 min · 4.0 GB</td><td style="color:var(--ok)">Low-memory slabs</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Interactive Sensitivity Explorers -->
+      <div class="grid-2col" style="gap:20px">
+        <div class="card" style="display:grid;gap:14px">
+          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px">
+            <h3 class="card-title">Denoising filter impact (CNR 3.6–3.7)</h3>
+            <div class="seg sm" id="cmp-filter-seg">
+              <button type="button" data-fm="none">No filter</button>
+              <button type="button" data-fm="gaussian" class="active">Gaussian σ=0.5</button>
+              <button type="button" data-fm="median">Median 3³</button>
+            </div>
+          </div>
+          <div id="cmp-filter-bars" style="display:grid;gap:12px"></div>
+          <p id="cmp-filter-note" style="font-size:12px;color:var(--mute);line-height:1.5"></p>
+        </div>
+
+        <div class="card" style="display:grid;gap:14px">
+          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px">
+            <h3 class="card-title">Voxel resolution effect (native vs. 2×2×2)</h3>
+            <div class="seg sm" id="cmp-res-seg">
+              <button type="button" data-rm="10um" class="active">10 µm native</button>
+              <button type="button" data-rm="20um">20 µm binned</button>
+            </div>
+          </div>
+          <div class="grid-2col" id="cmp-res-cards"></div>
+          <p id="cmp-res-note" style="font-size:12px;color:var(--mute);line-height:1.5"></p>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== VIEW 3: QUEUE & RUN HISTORY ==================== -->
+    <div id="v-queue" hidden style="display:grid;gap:24px">
+      <!-- Active / Focused Run Progress Card -->
+      <div id="q-focus" class="card" hidden style="border-color:var(--acc-border);display:grid;gap:16px">
+        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px">
+          <div>
+            <div id="r-badge"></div>
+            <h2 id="r-title" style="font-size:17px;margin-top:4px;overflow-wrap:anywhere"></h2>
+            <div class="mono" id="r-sub" style="font-size:11.5px;color:var(--mute);margin-top:2px;overflow-wrap:anywhere"></div>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px">
+            <span class="mono" id="r-time" style="font-size:12px;color:var(--mute)"></span>
+            <a class="btn primary sm" id="r-open" hidden>Open results</a>
+            <button type="button" class="btn sm" id="r-again" hidden>Change settings &amp; re-run</button>
+            <button type="button" class="btn danger sm" id="r-cancel" hidden>Stop run</button>
+            <button type="button" class="btn ghost sm" id="r-dismiss" hidden>Dismiss</button>
+          </div>
+        </div>
+        <div class="prog" id="r-prog"><i></i></div>
+        <ol class="steps-grid" id="r-steps"></ol>
+        <div class="banner-err" id="r-err" hidden></div>
+        <div class="banner-warn" id="r-warn" hidden></div>
+        <div>
+          <button type="button" class="btn ghost sm" id="r-log-btn" style="padding-left:0">Show process log</button>
+          <pre class="log" id="r-log" hidden></pre>
+        </div>
+      </div>
+
+      <!-- Saved Analyses List -->
+      <div class="card-flush">
+        <div class="card-head">
+          <div>
+            <h2 class="card-title">Saved analyses</h2>
+            <p class="card-sub" id="q-ws-sub">Stored locally · Click any run to inspect slices, 3D channels, and QC</p>
+          </div>
+          <span class="mono" id="q-count" style="font-size:12px;color:var(--mute)">0 runs</span>
+        </div>
+        <div id="runs"></div>
+        <div id="runs-empty" hidden style="padding:36px 20px;text-align:center;color:var(--mute);font-size:13px">
+          No analyses yet. Click <b>New analysis</b> to drop or select a tablet micro-CT scan.
+        </div>
+      </div>
+    </div>
+  </div>
 </main>
 
+<footer class="footer">
+  <div class="wrap">
+    <span>tabpore · Local-first tablet micro-CT porosity &amp; channel analysis</span>
+    <span id="foot-ws" class="mono"></span>
+  </div>
+</footer>
+
+<!-- Hidden file inputs -->
+<input type="file" id="f-files" multiple hidden>
+<input type="file" id="f-folder" webkitdirectory multiple hidden>
+
+<!-- Local File Browser Modal -->
 <dialog id="browse" aria-labelledby="br-h">
-<div class="dh"><b id="br-h" style="flex:1">Choose a scan on this computer</b><button type="button" class="quiet" id="br-x" aria-label="Close">✕</button></div>
-<div class="db">
-<div class="br-path"><input type="text" id="br-path" aria-label="Folder"><button type="button" id="br-go">Go</button></div>
-<p class="note" id="br-hint" style="margin-top:8px">Open the folder that holds the slice images, or pick a volume file.</p>
-<ul class="br-list" id="br-list"></ul>
-</div>
-<div class="df"><button type="button" class="quiet" id="br-cancel">Cancel</button><button type="button" class="primary" id="br-use" disabled>Use this folder of slices</button></div>
+  <div class="dh">
+    <b id="br-h">Select a local scan folder or volume</b>
+    <button type="button" class="btn ghost sm" id="br-x" aria-label="Close">Close</button>
+  </div>
+  <div class="db">
+    <div class="br-path">
+      <input type="text" id="br-path" aria-label="Folder path">
+      <button type="button" class="btn" id="br-go">Go</button>
+    </div>
+    <p id="br-hint" style="font-size:12px;color:var(--mute);margin-top:8px">Open the folder that holds the slice images, or pick a volume file.</p>
+    <div class="banner-err" id="br-err" hidden style="margin-top:8px"></div>
+    <ul class="br-list" id="br-list"></ul>
+  </div>
+  <div class="df">
+    <button type="button" class="btn" id="br-cancel">Cancel</button>
+    <button type="button" class="btn primary" id="br-use" disabled>Use this folder of slices</button>
+  </div>
 </dialog>
 
+<!-- Confirmation Modal -->
 <dialog id="confirm" aria-labelledby="cf-h">
-<div class="dh"><b id="cf-h">Delete this analysis?</b></div>
-<div class="db"><p id="cf-text"></p></div>
-<div class="df"><button type="button" class="quiet" id="cf-no">Keep it</button><button type="button" class="danger" id="cf-yes">Delete</button></div>
+  <div class="dh"><b id="cf-h">Delete this analysis?</b></div>
+  <div class="db"><p id="cf-text" style="font-size:13px;color:var(--ink-2);line-height:1.55"></p></div>
+  <div class="df">
+    <button type="button" class="btn" id="cf-no">Keep it</button>
+    <button type="button" class="btn danger-solid" id="cf-yes">Delete</button>
+  </div>
 </dialog>
 
+<!-- Non-blocking Toast -->
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="/static/calibrator.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

@@ -5,189 +5,485 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Results · tabpore</title>
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<script>
+(function(){try{var t=localStorage.getItem('tabpore.theme');if(t==='dark'||(!t&&matchMedia('(prefers-color-scheme:dark)').matches))document.documentElement.classList.add('dark');}catch(e){}})();
+</script>
 <link rel="stylesheet" href="/static/app.css">
 <style>
-.top{padding-bottom:12px}
-.top h1{max-width:24ch}
-.lede{font-size:17px;color:var(--mute);margin-top:14px;max-width:80ch}
-.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr));gap:16px 28px;margin:26px 0 0}
-.figs div{border-top:2px solid var(--ink);padding-top:8px}
-.figs dt{font-size:14px;color:var(--mute)}
-.figs dd{margin:2px 0 0;font:500 clamp(26px,3vw,36px)/1.1 "Space Grotesk",Inter,sans-serif}
-.figs dd.o{color:var(--o)}.figs dd.c{color:var(--c)}
-.figs dd.long{font-size:clamp(22px,2.3vw,30px)}
-.links{display:flex;gap:4px 22px;margin-top:22px;white-space:nowrap}
-.links a{flex:none;display:inline-flex;align-items:center;min-height:44px}
-.views{display:grid;gap:16px 18px;grid-template-columns:minmax(0,1.28fr) minmax(0,1fr);grid-template-areas:"xy xz" "xy yz";align-items:start}
-#v-xy{grid-area:xy}#v-xz{grid-area:xz}#v-yz{grid-area:yz}
-@media (max-width:760px){.views{grid-template-columns:minmax(0,1fr);grid-template-areas:"xy" "xz" "yz"}}
-.view{margin:0}
-.view figcaption{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;margin-bottom:6px;font-size:15px}
-.view figcaption span{color:var(--mute);font-size:14px}
-.view output{margin-left:auto;font-variant-numeric:tabular-nums;font-size:14px}
-.cv{position:relative;background:var(--stage);border-radius:6px;overflow:hidden;touch-action:pan-y;aspect-ratio:1}
-.cv canvas{display:block;width:100%;height:100%;cursor:crosshair}
-.zm{position:absolute;right:8px;top:8px;display:flex;gap:6px}
-.zm button{min-height:36px;min-width:40px;padding:0 10px;background:rgba(4,22,30,.72);color:#dff1f7;border-color:rgba(223,241,247,.25)}
-.view input[type=range]{width:100%;margin-top:6px}
-.readout{min-height:1.6em;font-variant-numeric:tabular-nums;font-size:15px;margin:14px 0 4px}
-.prof{position:relative;margin-top:8px}
-.prof .ph{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline}
-#zprof{display:block;width:100%;height:170px;touch-action:pan-y;cursor:pointer}
-.key{display:inline-flex;align-items:center;gap:6px;font-size:14px;color:var(--mute)}
-#view-3d{background:var(--stage);color:#dff1f7}
-#view-3d p,#view-3d .note{color:#a6c8d4}
-#view-3d button,#view-3d select{background:#0b2e3c;color:#dff1f7;border-color:#2a5566}
-#view-3d .seg{display:inline-flex;border:1px solid #2a5566;border-radius:8px;overflow:hidden}
-#view-3d .seg button{border:0;border-radius:0;background:transparent}
-#view-3d .seg button[aria-pressed=true]{background:#dff1f7;color:#04161e}
-.stage{position:relative;height:min(72vh,660px);min-height:340px;border-radius:8px;overflow:hidden;background:#061e29}
+.res-stack{display:grid;gap:22px}
+.tab-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
+.tab-hint{font-size:12px;color:var(--mute)}
+@media (max-width:1180px){.tab-hint{display:none}}
+
+/* Tab 1: Orthogonal Slices */
+.ribbon{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px;padding:12px 18px}
+.ribbon-g{display:flex;flex-wrap:wrap;align-items:center;gap:12px 18px}
+.ribbon label{display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:500;color:var(--ink-2);cursor:pointer;user-select:none}
+.ribbon label.mute{font-weight:400;color:var(--mute)}
+.slices-grid{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:18px;align-items:stretch}
+@media (max-width:960px){.slices-grid{grid-template-columns:minmax(0,1fr)}}
+.pane-stack{display:flex;flex-direction:column;gap:18px}
+.pane{display:flex;flex-direction:column;padding:16px}
+.pane-h{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:10px}
+.pane-h h3{font-size:13.5px;font-weight:600}
+.pane-h h3 span{font-weight:400;color:var(--mute)}
+.pane-h output{font:400 11.5px var(--font-mono);color:var(--mute);font-variant-numeric:tabular-nums}
+.cv-box{position:relative;flex:1;border-radius:8px;overflow:hidden;background:var(--stage);min-height:190px;touch-action:pan-y}
+#v-xy .cv-box{min-height:360px}
+.cv-box canvas{display:block;width:100%;height:100%;cursor:crosshair}
+.zm{position:absolute;top:8px;right:8px;display:flex;gap:4px}
+.zm button{height:28px;min-width:28px;padding:0 7px;border-radius:6px;border:1px solid #334155;background:rgba(9,15,23,.84);color:#F1F5F9;font:500 11.5px/1 var(--font-mono);cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+.zm button:hover:not(:disabled){background:#1E293B}
+.zm button:disabled{opacity:.4;cursor:default}
+.axis-row{margin-top:10px;display:flex;align-items:center;gap:10px}
+.axis-row .ax{font:400 11.5px var(--font-mono);color:var(--mute);width:44px;flex-shrink:0}
+.axis-row input{flex:1}
+.axis-row .ax-pct{font:400 11.5px var(--font-mono);color:var(--ink-2);width:42px;text-align:right;flex-shrink:0}
+
+.probe-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:10px 16px;border-radius:10px;border:1px solid var(--rule);background:var(--surface-2);font:400 12px/1.4 var(--font-mono);font-variant-numeric:tabular-nums;color:var(--mute)}
+.probe-bar .phase-open{color:var(--o);font-weight:600}
+.probe-bar .phase-closed{color:var(--c);font-weight:600}
+.probe-bar .phase-solid{color:var(--ink-strong);font-weight:600}
+
+.zprof-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:10px}
+.zprof-nums{display:flex;flex-wrap:wrap;gap:14px;font:400 12px var(--font-mono);font-variant-numeric:tabular-nums}
+#zprof{display:block;width:100%;height:156px;cursor:pointer;user-select:none}
+
+/* Tab 2: Full-Bleed 3D Stage + Collapsible Bottom Dock */
+.stage-wrap{position:relative;border-radius:12px;border:1px solid var(--rule);background:var(--stage-3d);overflow:hidden;height:min(74vh,640px);min-height:480px;color-scheme:dark;color:#E2E8F0}
 #gl{display:block;width:100%;height:100%;touch-action:none}
-.legend{position:absolute;left:10px;bottom:10px;font-size:13px;background:rgba(4,22,30,.78);padding:8px 10px;border-radius:6px;max-width:calc(100% - 20px)}
-.legend .grad{width:180px;max-width:50vw;height:10px;border-radius:2px;margin:4px 0 2px}
-.legend .ends{display:flex;justify-content:space-between;gap:10px;color:#a6c8d4}
-.pick{position:absolute;right:10px;top:10px;width:min(300px,calc(100% - 20px));font-size:14px;background:rgba(4,22,30,.86);padding:10px 12px;border-radius:6px}
-.pick button{margin-top:8px;min-height:36px}
-.ov3{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:20px;color:#a6c8d4;pointer-events:none}
-.inotes{border-left:4px solid #ff4f8f;background:#0b2e3c;border-radius:6px;padding:14px 18px;margin:16px 0 18px;max-width:92ch}
-.inotes h3{margin:0 0 6px;font-size:18px;color:#dff1f7}
-#view-3d .inotes p{color:#dff1f7;margin:6px 0}
-#view-3d .inotes .in-not,#view-3d .inotes .in-run{color:#a6c8d4;font-size:14px}
-.inotes a{color:#dff1f7;text-decoration-color:#ff4f8f}
-.inotes details{margin-top:10px}
-.inotes summary{cursor:pointer;font-weight:600;min-height:32px;display:flex;align-items:center;gap:8px;list-style:none;color:#dff1f7}
-.inotes summary::-webkit-details-marker{display:none}
-.inotes summary::before{content:"";border:6px solid transparent;border-left:8px solid currentColor;flex:none;transition:transform .15s}
-.inotes details[open] summary::before{transform:rotate(90deg) translateX(3px)}
-.inotes h4{margin:16px 0 4px;font-size:15px;color:#dff1f7}
-.inotes ul,.inotes ol{margin:4px 0;padding-left:1.25em;color:#dff1f7}
-.inotes li{margin:4px 0;line-height:1.45}
-#view-3d .inotes details p{color:#dff1f7;line-height:1.5}
-.inotes .in-refs li{font-size:13px;color:#a6c8d4;overflow-wrap:anywhere}
-.grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:24px 28px;margin-top:18px}
-.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:24px 36px;margin-top:30px}
-.chart{margin:0;position:relative}
-.chart figcaption{display:flex;flex-direction:column;margin-bottom:6px}
-.chart svg{display:block;width:100%;height:210px}
-.hb{display:grid;gap:5px}
-.hb .r{display:grid;grid-template-columns:5.4em minmax(0,1fr) 4.4em;align-items:center;gap:10px;font-size:14px;font-variant-numeric:tabular-nums}
-.hb .r span:first-child{text-align:right;color:var(--mute)}
-.hb .r i{display:block;height:14px;border-radius:0 3px 3px 0;background:var(--ink)}
-.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:24px 48px;margin-top:22px;align-items:start}
-.qc img{display:block;width:100%;height:auto;border-radius:8px;background:#fff}
-table.sens{border-collapse:collapse;font-variant-numeric:tabular-nums;margin-top:10px}
-table.sens th,table.sens td{text-align:right;padding:6px 14px 6px 0;border-bottom:1px solid var(--rule);font-size:15px}
-table.sens th{color:var(--mute);font-weight:600;font-size:14px}
-table.sens tr.ref td{font-weight:600}
-.files{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:18px 36px;margin-top:18px}
-.files ul{list-style:none;margin:6px 0 0;padding:0}
-.files li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 12px;align-items:baseline;padding:6px 0;border-bottom:1px solid var(--rule);font-size:15px}
-.files li a{overflow-wrap:anywhere}
-.files li span{color:var(--mute);font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}
-.files li small{grid-column:1/-1}
-#data dl{display:grid;grid-template-columns:minmax(0,12em) minmax(0,1fr);gap:10px 24px;margin:18px 0 0}
-#data dt{font-weight:600}#data dd{margin:0;max-width:75ch;overflow-wrap:anywhere}
-@media (max-width:600px){#data dl{grid-template-columns:minmax(0,1fr)}#data dd{margin-bottom:8px}}
-.topbar .nm{font-weight:600;overflow-wrap:anywhere;max-width:40ch}
+.ov3{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;color:#94A3B8;font:500 13px var(--font-mono);pointer-events:none;background:rgba(7,16,25,.65)}
+.stage-hud{position:absolute;top:14px;left:14px;max-width:300px;border-radius:9px;background:rgba(10,20,32,.92);border:1px solid #1E293B;padding:10px 14px;pointer-events:none;user-select:none}
+.stage-hud .t{font-size:12px;font-weight:600;color:#F8FAFC}
+.stage-hud .sub{font:400 11px/1.4 var(--font-mono);color:#94A3B8;margin-top:2px}
+.stage-hud .grad{height:8px;width:184px;max-width:100%;border-radius:2px;margin:8px 0 4px}
+.stage-hud .ends{display:flex;justify-content:space-between;gap:10px;font:400 10px/1.2 var(--font-mono);color:#94A3B8}
+.stage-hud .sw-row{display:flex;flex-wrap:wrap;gap:6px 12px;margin-top:7px;font-size:11px;color:#CBD5E1}
+.stage-hud .sw-row span{display:inline-flex;align-items:center;gap:5px}
+
+.pick-card{position:absolute;top:14px;right:14px;width:min(280px,calc(100% - 28px));border-radius:10px;background:rgba(10,20,32,.95);border:1px solid #334155;padding:13px 14px;color:#F1F5F9;z-index:12}
+.pick-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-bottom:8px;border-bottom:1px solid #1E293B;font-size:12px;font-weight:600}
+.pick-close{border:0;background:transparent;color:#94A3B8;cursor:pointer;padding:2px 4px;line-height:1;font-size:14px}
+.pick-close:hover{color:#fff}
+.pick-dl{margin:10px 0 0;display:grid;grid-template-columns:auto 1fr;gap:5px 10px;font-size:11.5px}
+.pick-dl dt{color:#94A3B8}.pick-dl dd{margin:0;text-align:right;font-family:var(--font-mono);font-variant-numeric:tabular-nums;color:#F8FAFC}
+.pick-card .btn{margin-top:10px;width:100%;background:#1E293B;border-color:#334155;color:#F8FAFC}
+.pick-card .btn:hover{background:#334155}
+
+.dock-wrap{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);width:min(940px,calc(100% - 24px));transition:transform .2s ease;z-index:15}
+.dock-wrap.collapsed{transform:translate(-50%,calc(100% - 24px))}
+.dock-tab{display:flex;justify-content:center;margin-bottom:0}
+.dock-tab button{display:inline-flex;align-items:center;gap:5px;padding:4px 12px;border-radius:8px 8px 0 0;border:1px solid #334155;border-bottom:0;background:#0D1826;color:#CBD5E1;font:500 11px/1.3 var(--font-sans);cursor:pointer}
+.dock-tab button:hover{color:#fff}
+.dock{border-radius:12px;background:#0D1826;border:1px solid rgba(51,65,85,.92);padding:12px 16px;color:#E2E8F0;display:grid;gap:10px}
+.dock-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px}
+.dock-row.r2{padding-top:10px;border-top:1px solid #1E293B;justify-content:flex-start}
+.dock-grp{display:inline-flex;align-items:center;gap:8px;font-size:12px;white-space:nowrap}
+.dock-grp.grow{flex:1;min-width:230px}
+.dock-seg{display:inline-flex;padding:2px;border-radius:8px;background:#071019;border:1px solid #1E293B}
+.dock-seg button{height:28px;padding:0 11px;border:0;border-radius:6px;background:transparent;color:#94A3B8;font:500 12px/1 var(--font-sans);cursor:pointer;white-space:nowrap}
+.dock-seg button:hover{color:#F8FAFC}
+.dock-seg button[aria-pressed="true"]{background:#2563EB;color:#fff}
+.dock select{width:auto;height:30px;padding:0 9px;border-radius:6px;border:1px solid #334155;background:#071019;color:#F1F5F9;font-size:12px}
+.dock .dk-btn{height:30px;padding:0 10px;border-radius:6px;border:1px solid #334155;background:#071019;color:#E2E8F0;font:500 12px/1 var(--font-sans);cursor:pointer;display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.dock .dk-btn:hover{background:#1E293B}
+.dock .dk-btn.play{background:#2563EB;border-color:#2563EB;color:#fff}
+.dock .dk-btn.play:hover{background:#3B82F6}
+.dock label.ck{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#CBD5E1;cursor:pointer}
+.dock input[type=range].lab-slider::-webkit-slider-runnable-track{background:#334155}
+.dock input[type=range].lab-slider::-webkit-slider-thumb{background:#3B82F6;border-color:#0F172A}
+
+/* Caveat Disclosure Card below 3D stage */
+.caveat-head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:14px}
+.caveat-main{display:flex;align-items:flex-start;gap:12px;flex:1;min-width:260px}
+.caveat-grid{margin-top:18px;padding-top:18px;border-top:1px solid var(--rule);display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;font-size:13px;color:var(--ink-2)}
+@media (max-width:860px){.caveat-grid{grid-template-columns:minmax(0,1fr)}}
+.caveat-grid h4{margin:0 0 8px;font-size:13px;font-weight:600;color:var(--ink-strong)}
+.caveat-grid ul,.caveat-grid ol{margin:0 0 12px;padding-left:1.25em;display:grid;gap:6px;line-height:1.5}
+.caveat-grid .refs{font:400 11.5px/1.5 var(--font-mono);color:var(--mute);overflow-wrap:anywhere}
+
+/* Tab 3: Profiles & Distributions */
+.grid-3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+@media (max-width:960px){.grid-3{grid-template-columns:minmax(0,1fr)}}
+.chart-card{display:flex;flex-direction:column;justify-content:space-between}
+.chart-card svg{display:block;width:100%;height:176px;cursor:crosshair;user-select:none}
+.chart-foot{margin-top:10px;padding-top:10px;border-top:1px solid var(--rule);display:flex;align-items:center;justify-content:space-between;gap:8px;font:400 11.5px var(--font-mono);font-variant-numeric:tabular-nums;color:var(--mute);min-height:28px}
+.hb{display:grid;gap:9px;margin-top:12px}
+.hb-row{display:grid;grid-template-columns:5.6rem minmax(0,1fr) 3.4rem;align-items:center;gap:10px;font:400 11.5px var(--font-mono);font-variant-numeric:tabular-nums}
+.hb-row .lbl{text-align:right;color:var(--mute)}
+.hb-row .trk{height:13px;border-radius:3px;background:var(--surface-3);overflow:hidden}
+.hb-row .trk i{display:block;height:100%;border-radius:3px;background:var(--ink-strong)}
+.hb-row .trk i.amber{background:var(--o-sw)}
+.hb-row .val{text-align:right;color:var(--ink-2)}
+
+/* Tab 4: Quality Check & Files */
+.qc-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;align-items:stretch}
+.files-grid{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:20px;align-items:start}
+@media (max-width:960px){.qc-grid,.files-grid{grid-template-columns:minmax(0,1fr)}}
+table.sens{width:100%;border-collapse:collapse;font:400 12.5px var(--font-mono);font-variant-numeric:tabular-nums}
+table.sens th{padding:8px 10px;text-align:right;font:500 11.5px var(--font-sans);color:var(--mute);border-bottom:1px solid var(--rule)}
+table.sens th:first-child,table.sens td:first-child{text-align:left;font-family:var(--font-sans)}
+table.sens td{padding:9px 10px;text-align:right;border-bottom:1px solid var(--rule);color:var(--ink-2)}
+table.sens tr.ref{background:var(--acc-soft);font-weight:600;color:var(--ink-strong)}
+table.sens tr.ref td{color:var(--ink-strong)}
+.qc-img{display:block;width:100%;height:auto;border-radius:8px;background:#fff;border:1px solid var(--rule)}
+.fgrp h4{margin:0 0 6px;font-size:11.5px;font-weight:600;color:var(--mute);text-transform:uppercase;letter-spacing:.03em}
+.fgrp ul{list-style:none;margin:0;padding:0;border-top:1px solid var(--rule)}
+.fgrp li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid var(--rule)}
+.fgrp .fn{font:500 12.5px var(--font-mono);color:var(--ink-strong);overflow-wrap:anywhere}
+.fgrp .fd{font-size:11.5px;color:var(--mute);margin-top:1px}
+.fgrp .fr{display:flex;align-items:center;gap:10px;flex-shrink:0}
+.meth-dl{margin:0;display:grid}
+.meth-row{display:grid;grid-template-columns:9rem minmax(0,1fr);gap:4px 14px;padding:9px 0;border-bottom:1px solid var(--rule);align-items:baseline}
+.meth-row:last-child{border-bottom:0}
+.meth-row dt{font-size:12px;color:var(--mute)}
+.meth-row dd{margin:0;font:400 12px/1.5 var(--font-mono);color:var(--ink-2);overflow-wrap:anywhere}
+@media (max-width:560px){.meth-row{grid-template-columns:minmax(0,1fr)}}
 </style>
 </head>
 <body>
-<header class="topbar"><div class="wrap">
-<a class="brand" href="/"><i aria-hidden="true"></i>tabpore</a>
-<a href="/#analyses">All analyses</a>
-<span class="nm" id="tb-name"></span>
-<span class="sp"></span>
-<nav aria-label="This analysis"><a class="btn" id="tb-again" href="/#new">Run again</a><a class="btn primary" id="tb-zip">Download the results</a></nav>
-</div></header>
 
-<header class="band top"><div class="wrap">
-<h1 id="h1">Loading the results…</h1>
-<p class="lede" id="lede"></p>
-<dl class="figs" id="figs"></dl>
-<div class="warn" id="warns" hidden></div>
-<nav class="scroll links" aria-label="Sections"><a href="#slices">Slices</a><a href="#view-3d" id="nav-3d">Water channels</a><a href="#charts">Charts</a><a href="#check">How the pores were found</a><a href="#files">Files</a><a href="#data">Settings and methods</a></nav>
-</div></header>
+<!-- Strict 3-Zone Top Bar -->
+<header class="topbar">
+  <div class="wrap">
+    <a class="brand" href="/">
+      <i class="brand-mark" aria-hidden="true"></i>
+      <span>tabpore</span>
+    </a>
+    <nav class="topnav" aria-label="Primary">
+      <a href="#" class="active" aria-current="page">Results</a>
+      <a href="/#compare">Compare</a>
+      <a href="/#queue">Queue</a>
+    </nav>
+    <a class="btn primary" href="/#setup">New analysis</a>
+  </div>
+</header>
 
-<section id="slices" class="band"><div class="wrap">
-<h2>Slices through the tablet</h2>
-<p id="sl-desc">Drag a slider, or click or tap a view to move the other two planes to that point. Use the buttons, or Ctrl and the scroll wheel, to zoom; drag to pan once zoomed.</p>
-<div class="bar">
-<label><input type="checkbox" id="s-open" checked><i class="sw" style="background:#e69f00"></i>Open pores</label>
-<label><input type="checkbox" id="s-closed" checked><i class="sw" style="background:#56b4e9"></i>Closed pores</label>
-<label><input type="checkbox" id="s-env" checked><i class="sw" style="background:#009e73"></i>Tablet outline</label>
-<label>Overlay <input type="range" id="s-alpha" min="0" max="100" value="75" aria-label="Overlay opacity"></label>
-</div>
-<div class="views">
-<figure class="view" id="v-xy"><figcaption><b>Top view</b><span>horizontal slice</span><output id="o-xy"></output></figcaption><div class="cv"><canvas></canvas><div class="zm"><button type="button" data-z="in" aria-label="Zoom in">+</button><button type="button" data-z="out" aria-label="Zoom out">−</button><button type="button" data-z="fit">Fit</button></div></div><input type="range" id="r-z" min="0" max="1" value="0" aria-label="Height of the horizontal slice"></figure>
-<figure class="view" id="v-xz"><figcaption><b>Side view</b><span>front to back</span><output id="o-xz"></output></figcaption><div class="cv"><canvas></canvas><div class="zm"><button type="button" data-z="in" aria-label="Zoom in">+</button><button type="button" data-z="out" aria-label="Zoom out">−</button><button type="button" data-z="fit">Fit</button></div></div><input type="range" id="r-y" min="0" max="1" value="0" aria-label="Position of the front-to-back slice"></figure>
-<figure class="view" id="v-yz"><figcaption><b>Side view</b><span>left to right</span><output id="o-yz"></output></figcaption><div class="cv"><canvas></canvas><div class="zm"><button type="button" data-z="in" aria-label="Zoom in">+</button><button type="button" data-z="out" aria-label="Zoom out">−</button><button type="button" data-z="fit">Fit</button></div></div><input type="range" id="r-x" min="0" max="1" value="0" aria-label="Position of the left-to-right slice"></figure>
-</div>
-<p class="readout" id="readout">Point at a view to read what is under the pointer.</p>
-<div class="prof"><div class="ph"><b>Porosity of every horizontal slice</b><span class="key"><i class="sw" style="background:var(--o)"></i>open</span><span class="key"><i class="sw" style="background:var(--c)"></i>closed</span><span id="sl-stat" class="note"></span></div>
-<svg id="zprof" role="img" aria-label="Open and closed porosity of each horizontal slice against height; click to choose a slice"></svg><div class="tip" id="tip-z"></div></div>
-<p class="status" id="st-2d">Loading slices…</p>
-</div></section>
+<main class="main">
+  <div class="wrap res-stack">
+    <!-- Workspace Utility Bar -->
+    <div class="utilbar" style="margin-bottom:0">
+      <div style="min-width:0">
+        <h1 id="h1">Loading results…</h1>
+        <div class="meta-strip" id="meta-strip"></div>
+      </div>
+      <div class="actions">
+        <select id="run-switch" class="compact" aria-label="Active scan sample" hidden></select>
+        <a class="btn" id="tb-again" href="/#setup">Run again</a>
+        <a class="btn" id="tb-zip">Export .zip</a>
+        <button type="button" class="btn" data-theme-toggle aria-label="Toggle color theme"></button>
+      </div>
+    </div>
 
-<section id="view-3d" class="band"><div class="wrap">
-<h2 id="h-3d">Water channels: how water could travel through the resolved pores</h2>
-<p id="d3-desc"></p>
-<aside class="inotes" id="ingress-notes" aria-labelledby="in-title" hidden>
-<h3 id="in-title">The water model is an illustration, not a prediction</h3>
-<p id="in-summary"></p>
-<p class="in-not" id="in-not"></p>
-<p class="in-run" id="in-run" hidden></p>
-<details id="in-more"><summary>What the model assumes, and what the literature says it leaves out</summary>
-<h4>What it assumes</h4><ul id="in-assume"></ul>
-<div id="in-sections"></div>
-<h4>References</h4><ol class="in-refs" id="in-refs"></ol>
-</details>
-</aside>
-<div class="bar">
-<div class="seg" role="group" aria-label="What to show"><button type="button" id="m-net" aria-pressed="true">Water channels</button><button type="button" id="m-vol" aria-pressed="false">Pore space</button><button type="button" id="m-mat" aria-pressed="false">Cut tablet</button></div>
-<label class="net-only">Colour by <select id="t-color"><option value="open">Open or closed</option><option value="time">Water arrival</option><option value="supply">Water carried</option><option value="width">Channel width</option></select></label>
-<label class="net-only">Detail <input type="range" id="t-min" min="2" max="100" value="10" aria-label="Share of the channels shown, main water paths first"><output id="o-min"></output></label>
-<label class="time-only" hidden>Time <input type="range" id="t-time" min="0" max="1000" value="1000" aria-label="Time since the tablet met water"><output id="o-time"></output></label>
-<button type="button" class="time-only" id="t-play" aria-pressed="false" hidden>Play</button>
-<label>Cut along <select id="t-axis"><option value="0">left–right</option><option value="1">front–back</option><option value="2" selected>height</option></select></label>
-<label>Keep <input type="range" id="t-cut" min="4" max="100" value="100" aria-label="Share of the tablet kept"><output id="o-cut">100 %</output></label>
-<label class="net-only"><input type="checkbox" id="t-closed" checked>Closed pores</label>
-<label class="net-only"><input type="checkbox" id="t-shell" checked>Tablet shell</label>
-<button type="button" id="t-reset">Reset view</button>
-</div>
-<div class="stage" id="stage"><canvas id="gl"></canvas><div class="legend" id="legend"></div><div class="pick" id="pick" hidden></div><div class="ov3" id="st-3d">Loading…</div></div>
-<p class="note" id="d3-note"></p>
-</div></section>
+    <!-- 4-Column KPI Metric Strip -->
+    <section class="kpi-grid" id="figs" aria-label="Key porosity metrics"></section>
 
-<section id="charts" class="band"><div class="wrap">
-<h2 id="h-charts">Where the pores are, and how large</h2>
-<div class="grid3" id="profiles"></div>
-<div class="grid2">
-<figure class="chart" id="f-psd"><figcaption><b>Pore thickness, as a share of pore volume</b><small>local thickness: the largest sphere that fits at each point of the pore space</small></figcaption><div class="hb" id="c-psd"></div></figure>
-<figure class="chart" id="f-uptake"><figcaption><b>How water would reach the open pores, in the model</b><small>illustrative capillary model on the resolved channels: share of the resolved open pore volume reached after first contact. Not a wetting or disintegration time. <span id="up-band" hidden>Shaded: where the liquid’s inertia, left out of the model, dominates in a typical channel. </span><a href="#ingress-notes">What the model leaves out</a></small></figcaption><svg id="c-uptake" role="img" aria-label="Share of the resolved open pore volume reached in the illustrative water model, against model time"></svg><div class="tip"></div></figure>
-<figure class="chart" id="f-width"><figcaption><b>Width of the open channels</b><small>share of open channel length, by channel width</small></figcaption><div class="hb" id="c-width"></div></figure>
-</div>
-</div></section>
+    <!-- Hairline Warnings Banner -->
+    <div class="banner-warn" id="warns" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+      <div id="warns-body"></div>
+    </div>
 
-<section id="check" class="band"><div class="wrap">
-<h2>How the pores were found</h2>
-<p id="thr-text"></p>
-<div class="two">
-<div><h3>Porosity if the threshold moves</h3><p class="note">Steps are shares of the gap between the air and solid peaks of the histogram. A wide spread means the result leans on the exact threshold.</p><table class="sens" id="sens"></table></div>
-<figure class="qc" id="qc-hist" style="margin:0" hidden><figcaption><h3>Grey-value histogram</h3></figcaption><img alt="Histogram of grey values with the threshold"></figure>
-</div>
-<figure class="qc" id="qc-slices" style="margin:24px 0 0" hidden><figcaption><h3>Segmentation on three slices</h3></figcaption><img alt="Three slices with the tablet outline and the pores marked"></figure>
-</div></section>
+    <!-- Focused Results Sub-Navigation Segmented Control -->
+    <div class="tab-row" id="tab-row">
+      <div class="seg" role="tablist" aria-label="Results views" id="res-tabs">
+        <button type="button" role="tab" aria-selected="true" data-tab="slices">Orthogonal slices</button>
+        <button type="button" role="tab" aria-selected="false" data-tab="3d" id="tab-btn-3d">3D water channels</button>
+        <button type="button" role="tab" aria-selected="false" data-tab="charts">Profiles &amp; distributions</button>
+        <button type="button" role="tab" aria-selected="false" data-tab="qc">Quality check &amp; files</button>
+      </div>
+      <div class="tab-hint" id="tab-hint">Synced 3-plane micro-CT slices with phase overlays and Z-porosity profile</div>
+    </div>
 
-<section id="files" class="band"><div class="wrap">
-<h2>Files</h2>
-<p>Everything tabpore wrote for this analysis. <a id="zip2">Download them all as one .zip</a> (the viewer’s own data is left out).</p>
-<div class="files" id="file-groups"></div>
-</div></section>
+    <!-- ==================== TAB 1: ORTHOGONAL SLICES ==================== -->
+    <section id="panel-slices" style="display:grid;gap:18px">
+      <div class="card ribbon">
+        <div class="ribbon-g">
+          <label><input type="checkbox" id="s-open" checked><i class="sw sw-open"></i>Open pores</label>
+          <label><input type="checkbox" id="s-closed" checked><i class="sw sw-closed"></i>Closed pores</label>
+          <label><input type="checkbox" id="s-env" checked><i class="sw sw-env"></i>Tablet outline</label>
+          <label class="mute"><input type="checkbox" id="s-cross" checked>Crosshairs</label>
+        </div>
+        <div class="ribbon-g">
+          <label class="mute" style="gap:10px">
+            <span>Overlay</span>
+            <input type="range" id="s-alpha" class="lab-slider" min="0" max="100" value="75" style="width:112px" aria-label="Overlay opacity">
+            <span class="mono" id="s-alpha-lbl" style="font-size:11.5px;width:34px;text-align:right">75%</span>
+          </label>
+          <button type="button" class="btn sm" id="s-center">Center planes</button>
+        </div>
+      </div>
 
-<section id="data" class="band"><div class="wrap">
-<h2>Settings and methods</h2>
-<dl id="methods"></dl>
-</div></section>
+      <div class="slices-grid">
+        <div class="card pane" id="v-xy">
+          <div class="pane-h">
+            <h3>Top view <span>· horizontal XY slice</span></h3>
+            <output id="o-xy"></output>
+          </div>
+          <div class="cv-box">
+            <canvas></canvas>
+            <div class="zm">
+              <button type="button" data-z="in" aria-label="Zoom in XY">+</button>
+              <button type="button" data-z="out" aria-label="Zoom out XY" disabled>−</button>
+              <button type="button" data-z="fit" disabled>Fit</button>
+            </div>
+          </div>
+          <div class="axis-row">
+            <span class="ax">Z axis</span>
+            <input type="range" id="r-z" class="lab-slider" min="0" max="1" value="0" aria-label="Horizontal slice height Z">
+            <span class="ax-pct" id="pct-z">50%</span>
+          </div>
+        </div>
+
+        <div class="pane-stack">
+          <div class="card pane" id="v-xz" style="flex:1">
+            <div class="pane-h">
+              <h3>Side view <span>· front–back XZ</span></h3>
+              <output id="o-xz"></output>
+            </div>
+            <div class="cv-box">
+              <canvas></canvas>
+              <div class="zm">
+                <button type="button" data-z="in" aria-label="Zoom in XZ">+</button>
+                <button type="button" data-z="out" aria-label="Zoom out XZ" disabled>−</button>
+                <button type="button" data-z="fit" disabled>Fit</button>
+              </div>
+            </div>
+            <div class="axis-row">
+              <span class="ax">Y axis</span>
+              <input type="range" id="r-y" class="lab-slider" min="0" max="1" value="0" aria-label="Front-to-back slice position Y">
+            </div>
+          </div>
+
+          <div class="card pane" id="v-yz" style="flex:1">
+            <div class="pane-h">
+              <h3>Side view <span>· left–right YZ</span></h3>
+              <output id="o-yz"></output>
+            </div>
+            <div class="cv-box">
+              <canvas></canvas>
+              <div class="zm">
+                <button type="button" data-z="in" aria-label="Zoom in YZ">+</button>
+                <button type="button" data-z="out" aria-label="Zoom out YZ" disabled>−</button>
+                <button type="button" data-z="fit" disabled>Fit</button>
+              </div>
+            </div>
+            <div class="axis-row">
+              <span class="ax">X axis</span>
+              <input type="range" id="r-x" class="lab-slider" min="0" max="1" value="0" aria-label="Left-to-right slice position X">
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Cursor Voxel Probe Bar -->
+      <div class="probe-bar">
+        <span id="readout">Click or drag on any view to reposition crosshairs · Hover to probe voxel phase</span>
+        <span id="probe-dims"></span>
+      </div>
+
+      <!-- Linked Horizontal-Slice Porosity Profile -->
+      <div class="card">
+        <div class="zprof-head">
+          <div>
+            <h3 class="card-title">Porosity of every horizontal slice</h3>
+            <p class="card-sub">Click or drag along the tablet height to jump the XY slice plane</p>
+          </div>
+          <div class="zprof-nums" id="sl-stat"></div>
+        </div>
+        <svg id="zprof" role="img" aria-label="Open and closed porosity per horizontal slice"></svg>
+        <div class="mono" id="st-2d" style="font-size:12px;color:var(--mute);margin-top:8px">Loading slices…</div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: 3D WATER CHANNELS ==================== -->
+    <section id="panel-3d" hidden style="display:grid;gap:18px">
+      <div class="stage-wrap" id="stage">
+        <canvas id="gl"></canvas>
+
+        <!-- Minimal Top-Left Stage Spec & Legend -->
+        <div class="stage-hud" id="legend"></div>
+
+        <!-- Click-Picked Channel Inspector -->
+        <div class="pick-card" id="pick" hidden></div>
+
+        <!-- Loading / Status Overlay -->
+        <div class="ov3" id="st-3d">Loading 3D view…</div>
+
+        <!-- Unified Collapsible Bottom Control Dock -->
+        <div class="dock-wrap" id="dock-wrap">
+          <div class="dock-tab">
+            <button type="button" id="dock-toggle" aria-expanded="true">▾ Hide controls</button>
+          </div>
+          <div class="dock">
+            <div class="dock-row">
+              <div class="dock-seg" role="group" aria-label="3D view mode">
+                <button type="button" id="m-net" aria-pressed="true">Water channels</button>
+                <button type="button" id="m-vol" aria-pressed="false">Pore space</button>
+                <button type="button" id="m-mat" aria-pressed="false">Cut tablet</button>
+              </div>
+
+              <div class="dock-grp net-only">
+                <span style="color:#94A3B8">Colour by</span>
+                <select id="t-color">
+                  <option value="time">Water arrival</option>
+                  <option value="open">Open or closed</option>
+                  <option value="supply">Water carried</option>
+                  <option value="width">Channel width</option>
+                </select>
+              </div>
+
+              <div class="dock-grp">
+                <label class="ck net-only"><input type="checkbox" id="t-closed" checked>Closed</label>
+                <label class="ck net-only"><input type="checkbox" id="t-shell" checked>Shell</label>
+                <button type="button" class="dk-btn" id="t-reset">↺ Reset</button>
+              </div>
+            </div>
+
+            <div class="dock-row r2">
+              <div class="dock-grp">
+                <span style="color:#94A3B8">Cut</span>
+                <select id="t-axis" aria-label="Cut plane axis">
+                  <option value="2" selected>Height (Z)</option>
+                  <option value="0">Left–right (X)</option>
+                  <option value="1">Front–back (Y)</option>
+                </select>
+                <input type="range" id="t-cut" class="lab-slider" min="4" max="100" value="100" style="width:92px" aria-label="Share of tablet kept">
+                <output id="o-cut" class="mono" style="width:38px;color:#CBD5E1">100%</output>
+              </div>
+
+              <div class="dock-grp net-only">
+                <span style="color:#94A3B8">Detail</span>
+                <input type="range" id="t-min" class="lab-slider" min="2" max="100" value="10" style="width:92px" aria-label="Share of channels shown">
+                <output id="o-min" class="mono" style="color:#CBD5E1"></output>
+              </div>
+
+              <div class="dock-grp grow time-only" hidden>
+                <button type="button" class="dk-btn play" id="t-play" aria-pressed="false">▶ Play</button>
+                <input type="range" id="t-time" class="lab-slider" min="0" max="1000" value="1000" style="flex:1" aria-label="Model water arrival time">
+                <output id="o-time" class="mono" style="color:#F8FAFC;text-align:right"></output>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <p class="mono" id="d3-note" style="font-size:11.5px;color:var(--mute);line-height:1.55"></p>
+
+      <!-- Scientific Caveat Disclosure Card (Below Stage) -->
+      <aside class="card" id="ingress-notes" aria-labelledby="in-title" hidden>
+        <div class="caveat-head">
+          <div class="caveat-main">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color:var(--acc);flex-shrink:0;margin-top:2px"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+            <div>
+              <h3 class="card-title" id="in-title">The water model is an illustration, not a prediction</h3>
+              <p id="in-summary" style="font-size:13px;color:var(--ink-2);margin-top:4px;max-width:84ch;line-height:1.55"></p>
+              <p id="in-not" style="font-size:12px;color:var(--mute);margin-top:6px"></p>
+              <p id="in-run" class="mono" hidden style="font-size:11.5px;color:var(--mute);margin-top:6px"></p>
+            </div>
+          </div>
+          <button type="button" class="btn sm" id="in-toggle" aria-expanded="false">Assumptions &amp; references ▾</button>
+        </div>
+
+        <div class="caveat-grid" id="in-details" hidden>
+          <div>
+            <h4>Model assumptions</h4>
+            <ul id="in-assume"></ul>
+          </div>
+          <div>
+            <div id="in-sections"></div>
+            <h4>References</h4>
+            <ol class="refs" id="in-refs"></ol>
+          </div>
+        </div>
+      </aside>
+    </section>
+
+    <!-- ==================== TAB 3: PROFILES & DISTRIBUTIONS ==================== -->
+    <section id="panel-charts" hidden style="display:grid;gap:20px">
+      <div class="grid-3" id="profiles"></div>
+
+      <div class="grid-3">
+        <div class="card chart-card" id="f-psd">
+          <div>
+            <h3 class="card-title">Pore thickness distribution</h3>
+            <p class="card-sub">Local thickness: largest inscribed sphere diameter by share of pore volume</p>
+            <div class="hb" id="c-psd"></div>
+          </div>
+          <div class="chart-foot" id="foot-psd"></div>
+        </div>
+
+        <div class="card chart-card" id="f-width">
+          <div>
+            <h3 class="card-title">Width of open water channels</h3>
+            <p class="card-sub">Share of open centreline length grouped by local channel diameter</p>
+            <div class="hb" id="c-width"></div>
+          </div>
+          <div class="chart-foot" id="foot-width"></div>
+        </div>
+
+        <div class="card chart-card" id="f-uptake">
+          <div>
+            <h3 class="card-title">Illustrative capillary uptake</h3>
+            <p class="card-sub">Share of resolved open pores reached (log time; not a wetting prediction)</p>
+            <svg id="c-uptake" style="margin-top:8px" role="img" aria-label="Illustrative capillary uptake curve"></svg>
+          </div>
+          <div class="chart-foot" id="foot-uptake"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4: QUALITY CHECK & FILES ==================== -->
+    <section id="panel-qc" hidden style="display:grid;gap:20px">
+      <div class="qc-grid" id="qc-top">
+        <div class="card">
+          <h3 class="card-title">Threshold sensitivity (±10% of air–solid gap)</h3>
+          <p class="card-sub" id="thr-text" style="margin-bottom:14px"></p>
+          <div class="tbl-wrap"><table class="sens" id="sens"></table></div>
+        </div>
+
+        <div class="card" id="qc-hist" hidden>
+          <h3 class="card-title">Grey-value histogram</h3>
+          <p class="card-sub" style="margin-bottom:12px">Intensity distribution with selected threshold cut</p>
+          <img class="qc-img" alt="Histogram of grey values with threshold">
+        </div>
+      </div>
+
+      <div class="card" id="qc-slices" hidden>
+        <h3 class="card-title">Segmentation on three slices</h3>
+        <p class="card-sub" style="margin-bottom:12px">Quality-check slices with tablet outline and open/closed pores marked</p>
+        <img class="qc-img" alt="Three slices with tablet outline and pores marked">
+      </div>
+
+      <div class="files-grid">
+        <div class="card">
+          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px">
+            <div>
+              <h3 class="card-title">Output files</h3>
+              <p class="card-sub">Generated analysis artifacts ready for ParaView, Fiji/ImageJ, or reporting</p>
+            </div>
+            <a class="btn primary sm" id="zip2">Download all (.zip)</a>
+          </div>
+          <div id="file-groups" style="display:grid;gap:18px"></div>
+        </div>
+
+        <div class="card" id="data-card">
+          <h3 class="card-title" style="margin-bottom:12px">Settings and methods</h3>
+          <dl class="meth-dl" id="methods"></dl>
+        </div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<footer class="footer">
+  <div class="wrap">
+    <span>tabpore · Local-first tablet micro-CT porosity &amp; channel analysis</span>
+    <span id="foot-run" class="mono"></span>
+  </div>
+</footer>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="/static/vendor/three.min.js"></script>
 <script src="/static/vendor/OrbitControls.js"></script>

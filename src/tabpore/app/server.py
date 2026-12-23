@@ -36,7 +36,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from .. import __version__
-from .scan import SLICE_EXTS, VOLUME_EXTS, inspect_scan, resolve_upload
+from .scan import SLICE_EXTS, VOLUME_EXTS, inspect_scan, read_calibration_slice, resolve_upload
 from .worker import read_json, write_json
 
 log = logging.getLogger("tabpore.app")
@@ -611,6 +611,20 @@ class Handler(BaseHTTPRequestHandler):
         info["raw"] = path.suffix.lower() in (".raw", ".vol", ".bin")
         self._json(info)
 
+    def api_slice(self, q):
+        data = self._body_json()
+        path, _ = self._input_path(data)
+        load = data.get("load") or {}
+        z = int(data.get("z") or 0)
+        max_px = max(64, min(320, int(data.get("max_px") or 224)))
+        dr = data.get("display_range")
+        dr_tuple = (float(dr[0]), float(dr[1])) if isinstance(dr, list) and len(dr) == 2 else None
+        try:
+            sl = read_calibration_slice(path, z, load=load, max_px=max_px, display_range=dr_tuple)
+        except (ValueError, FileNotFoundError, OSError) as exc:
+            raise HTTPError(400, str(exc)) from exc
+        self._json(sl)
+
     def api_start(self, q):
         from ..config import Config
 
@@ -724,6 +738,7 @@ ROUTES = [
     ("POST", R(r"^/api/uploads$"), Handler.api_new_upload),
     ("PUT", R(r"^/api/uploads/([^/]+)$"), Handler.api_put_file),
     ("POST", R(r"^/api/inspect$"), Handler.api_inspect),
+    ("POST", R(r"^/api/slice$"), Handler.api_slice),
     ("POST", R(r"^/api/runs$"), Handler.api_start),
     ("POST", R(r"^/api/runs/([^/]+)/cancel$"), Handler.api_cancel),
     ("POST", R(r"^/api/runs/([^/]+)/delete$"), Handler.api_delete),
