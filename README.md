@@ -1,3 +1,16 @@
+# ASD Tablet Disintegration Simulator
+
+**Predicts disintegration of amorphous solid dispersion (ASD) tablets. Built as an add-on to [`tabpore`](https://github.com/Drug-Product-Tools/Tablet_uCT_scan).**
+
+> [!NOTE]
+> This repo started from `tabpore` (Tablet_uCT_scan). Its full history is kept, and `tabpore` is included unchanged in `src/tabpore/`.
+> The new simulator lives in `src/asd_disint/`, and its literature basis goes in [`docs/asd_literature/`](docs/asd_literature/).
+> To pull in later `tabpore` updates: `git fetch upstream && git merge upstream/main`.
+
+**Status:** scaffold only. The disintegration models will be added from the literature review.
+
+---
+
 # tabpore
 
 **Porosity and 3D pore channel networks of pharmaceutical tablets from X-ray micro-CT — in a simple, local browser app.**

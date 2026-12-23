@@ -3,12 +3,12 @@ requires = ["setuptools>=64", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "tabpore"
-version = "0.3.1"
-description = "Tablet porosity, 3D pore channels and water ingress from X-ray micro-CT scans, with a desktop app in the browser"
+name = "asd-tablet-disintegration-simulator"
+version = "0.0.1"
+description = "ASD tablet disintegration simulator, built on tabpore (tablet porosity, 3D pore channels and water ingress from X-ray micro-CT)"
 readme = "README.md"
 requires-python = ">=3.10"
-keywords = ["micro-CT", "X-ray tomography", "porosity", "pharmaceutical tablets", "pore network"]
+keywords = ["amorphous solid dispersion", "tablet disintegration", "micro-CT", "X-ray tomography", "porosity", "pharmaceutical tablets", "pore network"]
 classifiers = [
     "Programming Language :: Python :: 3",
     "Topic :: Scientific/Engineering :: Image Processing",
