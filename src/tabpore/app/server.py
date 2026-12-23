@@ -744,6 +744,12 @@ ROUTES = [
     ("POST", R(r"^/api/runs/([^/]+)/delete$"), Handler.api_delete),
 ]
 
+try:
+    from asd_disint.web import ROUTES as _ASD_ROUTES
+    ROUTES.extend(_ASD_ROUTES)
+except ImportError:
+    pass
+
 
 def add_results_folder(ws: Workspace, folder: Path) -> str:
     """Show a results folder made with ``tabpore run --viewer-data`` in the app, without copying it."""

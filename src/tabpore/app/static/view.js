@@ -1185,6 +1185,7 @@ async function boot() {
   RUN = info;
   document.title = info.sample + ' · tabpore';
   $('tb-zip').href = $('zip2').href = '/api/runs/' + encodeURIComponent(RID) + '/zip';
+  if ($('tb-disint')) $('tb-disint').href = '/disintegration?run=' + encodeURIComponent(RID);
   if (info.external) $('tb-again').hidden = true; else $('tb-again').href = '/#new?from=' + encodeURIComponent(RID);
   files(info.files || []);
   populateSwitcher();

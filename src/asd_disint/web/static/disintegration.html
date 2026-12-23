@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Disintegration · tabpore ASD Simulator</title>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<script>
+(function(){try{var t=localStorage.getItem('tabpore.theme');if(t==='dark'||(!t&&matchMedia('(prefers-color-scheme:dark)').matches))document.documentElement.classList.add('dark');}catch(e){}})();
+</script>
+<link rel="stylesheet" href="/static/app.css">
+<link rel="stylesheet" href="/asd-static/disintegration.css">
+</head>
+<body>
+
+<!-- Strict 3-Zone Top Bar (matches tabpore) -->
+<header class="topbar">
+  <div class="wrap wide">
+    <a class="brand" href="/">
+      <i class="brand-mark" aria-hidden="true"></i>
+      <span>tabpore</span>
+      <span class="brand-ver" id="asd-ver"></span>
+    </a>
+
+    <nav class="topnav" aria-label="Primary">
+      <a href="/view">Pores</a>
+      <a href="/disintegration" class="active" aria-current="page">Disintegration</a>
+      <a href="/#compare">Compare</a>
+      <a href="/#queue">Queue</a>
+    </nav>
+
+    <button type="button" class="btn primary" id="btn-open-setup">Configure simulation</button>
+  </div>
+</header>
+
+<main class="main">
+  <div class="wrap wide">
+    <!-- Workspace Utility Bar -->
+    <div class="utilbar" style="margin-bottom:16px">
+      <div style="min-width:0">
+        <h1 id="wb-title">Loading ASD disintegration workbench…</h1>
+        <div class="meta-strip" id="wb-meta"></div>
+      </div>
+      <div class="actions">
+        <select id="scan-switch" class="compact" aria-label="Select CT scan or exemplar"></select>
+        <button type="button" class="btn" id="btn-pin">Pin baseline</button>
+        <button type="button" class="btn" id="btn-cmp-ab" title="Pin Scan A and Scan B side by side">Compare A vs B</button>
+        <button type="button" class="btn" id="btn-export">Export .json</button>
+        <button type="button" class="btn" data-theme-toggle aria-label="Toggle color theme"></button>
+      </div>
+    </div>
+
+    <!-- Transparent Design-Preview Notice -->
+    <div class="mode-strip" id="mode-strip">
+      <div class="mode-left">
+        <span class="mode-badge">UI Design Preview</span>
+        <span>Interactive workbench powered by the literature scaling surrogate while UI/UX is finalized. Full 3D micro-CT voxel CA engine replaces this solver next.</span>
+      </div>
+      <span class="mono" style="font-size:11px;color:var(--mute)">CT-driven · Homogeneous phase assignment</span>
+    </div>
+
+    <!-- Main 3-Column Workbench -->
+    <div class="wb-grid">
+      <!-- ==================== LEFT COLUMN: FORMULATION MINI + PARAMETER SLIDERS ==================== -->
+      <aside class="wb-left">
+        <!-- Compact Formulation & CT Card -->
+        <section class="card mini-form-card" aria-label="Active formulation and CT structure">
+          <div class="mini-form-head">
+            <span class="card-title">Formulation &amp; CT</span>
+            <button type="button" class="btn ghost sm" id="btn-edit-form" style="padding:0 6px;height:24px">Edit</button>
+          </div>
+          <div class="mini-perc-row">
+            <span class="perc-chip warn" id="mini-perc">ASD percolating</span>
+          </div>
+          <div class="mini-form-list" id="mini-form-list"></div>
+          <div class="wv-bars" id="mini-wv-bars"></div>
+          <div class="mono" id="mini-ct-line" style="margin-top:10px;padding-top:9px;border-top:1px solid var(--rule);font-size:11px;color:var(--mute);line-height:1.45"></div>
+        </section>
+
+        <!-- Grouped Adjustable Parameter Sliders -->
+        <section class="card params-card" aria-label="Simulation parameters">
+          <div class="params-head">
+            <div>
+              <h2 class="card-title">Parameters</h2>
+              <p class="card-sub" id="oob-count">All sliders within literature bands</p>
+            </div>
+            <button type="button" class="btn ghost sm" id="btn-reset-params">Reset defaults</button>
+          </div>
+          <div class="params-legend">
+            <span class="leg-item"><i class="leg-band"></i>Literature range</span>
+            <span class="leg-item"><i class="leg-user"></i>User input (open)</span>
+            <span class="leg-item">Click <b>i</b> for guidance</span>
+          </div>
+          <div class="params-scroll" id="params-container"></div>
+        </section>
+      </aside>
+
+      <!-- ==================== CENTER COLUMN: 3D STAGE + KINETICS ==================== -->
+      <section class="wb-center">
+        <!-- 3D Disintegration Stage -->
+        <div class="card stage-card">
+          <div class="stage-top">
+            <div>
+              <h2 class="card-title">3D Disintegration View · micro-CT voxel volume</h2>
+              <p class="card-sub">Drag to orbit · Scroll to zoom · Scrub time to inspect gel sealing, wetting front &amp; fragment detachment</p>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px">
+              <button type="button" class="btn sm" id="btn-cutaway" aria-pressed="true">Cut-away: On</button>
+              <button type="button" class="btn sm" id="btn-cam-reset">Reset view</button>
+            </div>
+          </div>
+
+          <div class="stage-viewport">
+            <canvas id="asd-gl"></canvas>
+            <div class="stage-pill-tl" id="stage-hud">t = 0 s · Intact dry tablet</div>
+            <div class="stage-legend">
+              <span class="stage-chip"><i style="background:#94A3B8"></i>Dry solid</span>
+              <span class="stage-chip"><i style="background:#06B6D4"></i>Wetted</span>
+              <span class="stage-chip"><i style="background:#A855F7"></i>Polymer gel</span>
+              <span class="stage-chip"><i style="background:#F97316"></i>Swelling</span>
+              <span class="stage-chip"><i style="background:#60A5FA"></i>Detached</span>
+            </div>
+          </div>
+
+          <div class="scrubber-bar">
+            <button type="button" class="btn primary sm" id="btn-play" style="min-width:74px">Play</button>
+            <input type="range" id="time-scrub" class="lab-slider" min="0" max="1000" value="120" aria-label="Simulation time">
+            <span class="scrub-time" id="scrub-time">t = 0 s / 1800 s</span>
+            <select id="play-speed" class="compact" style="height:30px;width:68px;padding:0 6px" aria-label="Playback speed">
+              <option value="1" selected>1×</option>
+              <option value="2">2×</option>
+              <option value="4">4×</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Kinetics Chart Card -->
+        <div class="card kin-card">
+          <div class="kin-head">
+            <div>
+              <h2 class="card-title">Kinetics</h2>
+              <p class="card-sub" id="kin-sub">Click or drag on chart to scrub 3D view</p>
+            </div>
+            <div class="kin-leg">
+              <span><i style="background:#06B6D4"></i>Water uptake</span>
+              <span><i style="background:#9333EA"></i>Gel-blocked surface</span>
+              <span><i style="background:#EA580C"></i>Disintegrant force</span>
+              <span><i style="background:#1D4ED8"></i>Disintegrated mass</span>
+              <span id="leg-base" hidden><i class="dash"></i>Pinned baseline</span>
+            </div>
+          </div>
+          <svg id="kin-svg" viewBox="0 0 680 215" role="img" aria-label="Disintegration kinetics curves"></svg>
+        </div>
+      </section>
+
+      <!-- ==================== RIGHT COLUMN: RANKING FIRST, TIME SECONDARY, SENSITIVITY ==================== -->
+      <aside class="wb-right">
+        <!-- PRIMARY CARD: What limits disintegration -->
+        <section class="card rank-card" aria-label="Mechanism bottleneck ranking">
+          <div class="rank-head">
+            <h2>What limits disintegration</h2>
+            <span class="mono" style="font-size:11px;color:var(--mute)">Knock-out share</span>
+          </div>
+          <div class="rank-list" id="rank-list"></div>
+        </section>
+
+        <!-- SECONDARY CARD: Predicted disintegration time + Diagnostics -->
+        <section class="card time-card" aria-label="Predicted disintegration time and diagnostics">
+          <div class="time-top">
+            <span class="time-lbl">Predicted disintegration (secondary)</span>
+            <span class="regime-pill purple" id="regime-pill">Gel-locked · erosion</span>
+          </div>
+          <div class="time-val-row">
+            <span class="time-val" id="pred-time">~ 16.8 min</span>
+            <span class="time-range" id="pred-range">(11.5–24.9 min)</span>
+          </div>
+          <div class="time-uncal" id="pred-note">Uncalibrated · ordering &amp; bottleneck trends primary</div>
+
+          <div class="diag-grid" id="diag-grid"></div>
+        </section>
+
+        <!-- TERTIARY CARD: Lever sensitivity (OAT) -->
+        <section class="card sens-card" aria-label="One-at-a-time lever sensitivity">
+          <h2 class="card-title">Lever sensitivity (OAT)</h2>
+          <p class="card-sub">Faster (blue) vs slower (amber) change in predicted time (min)</p>
+          <div class="tornado" id="tornado"></div>
+        </section>
+      </aside>
+    </div>
+
+    <!-- ==================== PINNED SCENARIOS COMPARISON ==================== -->
+    <section class="card-flush cmp-section" id="cmp-section" hidden aria-label="Pinned scenario comparison">
+      <div class="cmp-head">
+        <div>
+          <h2 class="card-title">Pinned scenarios comparison</h2>
+          <p class="card-sub">First pinned scenario overlays as a dashed baseline on Kinetics &amp; shows deltas on the mechanism ranking</p>
+        </div>
+        <button type="button" class="btn ghost sm" id="btn-clear-pins">Clear all</button>
+      </div>
+      <div class="tbl-wrap">
+        <table class="cmp-tbl">
+          <thead>
+            <tr>
+              <th>Scenario</th>
+              <th>CT Structure</th>
+              <th>Dominant bottleneck</th>
+              <th>Regime</th>
+              <th>G/W ratio</th>
+              <th>Predicted time (uncal.)</th>
+              <th style="text-align:right">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="cmp-body"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+</main>
+
+<footer class="footer">
+  <div class="wrap wide">
+    <span>tabpore · ASD Tablet Disintegration Simulator (CT-driven companion workbench)</span>
+    <span class="mono" id="foot-cite">Exemplar: Ghanizadeh Tabriz et al., Pharmaceutics 2023 (Zenodo 8284414)</span>
+  </div>
+</footer>
+
+<!-- ==================== 3-STEP CONFIGURATION MODAL ==================== -->
+<dialog id="setup-dlg" class="setup-dlg" aria-labelledby="setup-dlg-title">
+  <div class="dh">
+    <b id="setup-dlg-title">Configure ASD Disintegration Simulation</b>
+    <button type="button" class="btn ghost sm" id="dlg-close">Close</button>
+  </div>
+  <div class="setup-steps" role="tablist" id="setup-tabs">
+    <button type="button" role="tab" class="active" data-s="1"><span class="snum">1</span> CT Structure</button>
+    <button type="button" role="tab" data-s="2"><span class="snum">2</span> Formulation</button>
+    <button type="button" role="tab" data-s="3"><span class="snum">3</span> Medium &amp; Endpoint</button>
+  </div>
+
+  <div class="db">
+    <!-- STEP 1: CT Structure -->
+    <div id="step-1" style="display:grid;gap:14px">
+      <div class="banner-warn" style="margin:0">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+        <div>
+          <strong>CT-driven structure + homogeneous phase assignment:</strong> Every simulation starts from a micro-CT scan. Because X-ray micro-CT separates pore from solid only (ASD, MCC, HPMC share similar attenuation), formulation components are spread homogeneously across the solid voxels by true volume fraction.
+        </div>
+      </div>
+
+      <div>
+        <div class="card-title" style="margin-bottom:8px">Validation exemplars (Ghanizadeh Tabriz et al. 2023)</div>
+        <div class="ct-cards" id="exemplar-cards"></div>
+      </div>
+
+      <div id="workspace-scans-wrap">
+        <div class="card-title" style="margin-bottom:8px">Completed tabpore micro-CT analyses in this workspace</div>
+        <div class="ct-cards" id="workspace-ct-cards"></div>
+      </div>
+
+      <div class="form-grid-2">
+        <label class="f-lbl">
+          <span>RVE sub-volume size (voxels³)</span>
+          <input type="number" id="cfg-rve" min="64" max="320" step="16" value="160">
+          <small>Representative sub-volume for the 3D voxel CA engine (default 160³)</small>
+        </label>
+        <label class="f-lbl">
+          <span>Locked random seed</span>
+          <input type="number" id="cfg-seed" min="1" max="99999" step="1" value="42">
+          <small>Held constant across parameter sweeps so microstructural noise stays fixed</small>
+        </label>
+      </div>
+    </div>
+
+    <!-- STEP 2: Formulation Builder -->
+    <div id="step-2" style="display:grid;gap:14px" hidden>
+      <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px">
+        <div style="display:flex;align-items:center;gap:8px;flex:1;min-width:240px">
+          <select id="preset-add-select" aria-label="Choose excipient preset to add"></select>
+          <button type="button" class="btn sm" id="btn-add-comp">+ Add component</button>
+        </div>
+        <span class="mono" id="form-wt-sum" style="font-size:12px;color:var(--ink-2)">Total: 100.0% w/w</span>
+      </div>
+
+      <div class="form-tbl-wrap">
+        <table class="form-tbl">
+          <thead>
+            <tr>
+              <th>Component</th>
+              <th>Role</th>
+              <th style="width:76px">w %</th>
+              <th style="width:76px">ρ_t (g/cm³)</th>
+              <th style="width:68px">v %</th>
+              <th style="width:68px">D10 µm</th>
+              <th style="width:68px">D50 µm</th>
+              <th style="width:68px">D90 µm</th>
+              <th style="width:36px"></th>
+            </tr>
+          </thead>
+          <tbody id="form-tbody"></tbody>
+        </table>
+      </div>
+
+      <div class="card" style="padding:12px 14px;background:var(--surface-2)">
+        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
+          <strong style="font-size:12.5px">Weight % vs True Volume % &amp; Percolation Check</strong>
+          <span class="perc-chip warn" id="dlg-perc-chip">ASD percolating</span>
+        </div>
+        <div class="wv-bars" id="dlg-wv-bars"></div>
+        <p id="dlg-perc-note" style="margin-top:8px;font-size:11.5px;color:var(--mute);line-height:1.45"></p>
+        <div id="dlg-psd-warns" style="margin-top:6px;font-size:11.5px;color:var(--warn-ink)"></div>
+      </div>
+    </div>
+
+    <!-- STEP 3: Medium & Endpoint -->
+    <div id="step-3" style="display:grid;gap:14px" hidden>
+      <label class="f-lbl">
+        <span>Dissolution medium preset</span>
+        <select id="cfg-med-preset"></select>
+      </label>
+
+      <div class="form-grid-2">
+        <label class="f-lbl">
+          <span>Temperature (°C)</span>
+          <input type="number" id="cfg-temp" min="15" max="45" step="0.5" value="37">
+          <small>Affects water viscosity η and proximity to polymer cloud point</small>
+        </label>
+        <label class="f-lbl">
+          <span>Medium pH</span>
+          <input type="number" id="cfg-ph" min="1.0" max="8.0" step="0.05" value="1.45">
+          <small>Critical for enteric HPMCAS, ionizable CCS/SSG, and KHCO₃ CO₂ effervescence</small>
+        </label>
+      </div>
+
+      <div class="card" style="padding:14px 16px;background:var(--surface-2);display:grid;gap:10px">
+        <strong style="font-size:12.5px">Disintegration endpoint definition</strong>
+        <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;cursor:pointer">
+          <input type="radio" name="ep-mode" value="fragment_mm" checked>
+          <span>USP ⟨701⟩ basket-style: no connected solid fragment larger than</span>
+          <input type="number" id="cfg-frag-mm" min="0.5" max="5.0" step="0.2" value="2.0" style="width:74px;height:30px">
+          <span class="mono">mm</span>
+        </label>
+        <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;cursor:pointer">
+          <input type="radio" name="ep-mode" value="detached_pct">
+          <span>Mass-fraction threshold: at least</span>
+          <input type="number" id="cfg-det-pct" min="50" max="99" step="5" value="90" style="width:74px;height:30px">
+          <span class="mono">% solid mass detached</span>
+        </label>
+      </div>
+    </div>
+  </div>
+
+  <div class="df">
+    <button type="button" class="btn" id="dlg-cancel">Cancel</button>
+    <button type="button" class="btn primary" id="dlg-apply">Apply &amp; update workbench</button>
+  </div>
+</dialog>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="/static/vendor/three.min.js"></script>
+<script src="/static/vendor/OrbitControls.js"></script>
+<script src="/asd-static/disintegration.js"></script>
+</body>
+</html>

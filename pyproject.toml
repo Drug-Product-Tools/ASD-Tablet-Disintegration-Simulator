@@ -42,6 +42,7 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 "tabpore.app" = ["static/*.html", "static/*.css", "static/*.js", "static/*.svg", "static/vendor/*", "static/fonts/*"]
+"asd_disint.web" = ["static/*.html", "static/*.css", "static/*.js"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
