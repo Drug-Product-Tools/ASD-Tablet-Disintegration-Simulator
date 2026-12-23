@@ -147,7 +147,11 @@
 .cal-tag.l{left:8px}.cal-tag.r{right:8px}
 .cal-probe{position:absolute;left:8px;right:8px;bottom:8px;display:flex;align-items:center;justify-content:space-between;gap:8px;pointer-events:none}
 .cal-probe span{padding:2px 7px;border-radius:4px;background:rgba(2,6,23,.82);color:#E2E8F0;font:400 10.5px/1.4 var(--font-mono);font-variant-numeric:tabular-nums}
-.cal-pin{position:absolute;transform:translate(-50%,-50%);width:17px;height:17px;border-radius:50%;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.85);color:#fff;font:700 9px/1 var(--font-mono);display:grid;place-items:center;pointer-events:none;z-index:12}
+.cal-pin{position:absolute;transform:translate(-50%,-50%);width:20px;height:20px;padding:0;border-radius:50%;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.85);color:#fff;font:700 9.5px/1 var(--font-mono);display:grid;place-items:center;pointer-events:auto;cursor:pointer;z-index:12;transition:transform .12s,box-shadow .12s}
+.cal-pin:hover,.cal-pin:focus-visible{transform:translate(-50%,-50%) scale(1.25);box-shadow:0 0 0 2px #fff,0 2px 8px rgba(0,0,0,.9);z-index:16}
+.cal-pin .pin-x{display:none;font-size:11px;line-height:1}
+.cal-pin:hover .pin-n,.cal-pin:focus-visible .pin-n{display:none}
+.cal-pin:hover .pin-x,.cal-pin:focus-visible .pin-x{display:inline}
 .cal-ring{position:absolute;transform:translate(-50%,-50%);width:20px;height:20px;border-radius:50%;border:2px solid #FDE047;box-shadow:0 0 10px rgba(251,191,36,.9);pointer-events:none;z-index:18}
 .cal-pop{position:absolute;z-index:25;width:196px;border-radius:9px;border:1px solid #334155;background:rgba(2,6,23,.96);color:#F1F5F9;padding:10px;box-shadow:0 10px 26px rgba(0,0,0,.55);display:grid;gap:6px}
 .cal-pop-h{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11px;font-weight:600}

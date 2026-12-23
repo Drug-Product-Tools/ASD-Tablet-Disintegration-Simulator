@@ -437,10 +437,10 @@ function enterStep4() {
       applySettings: patch => {
         if (patch.denoise) $('i-denoise').value = patch.denoise;
         if (patch.threshold_method) $('i-thr').value = patch.threshold_method;
-        if (patch.threshold_value != null) $('i-thrv').value = patch.threshold_value;
+        if ('threshold_value' in patch) $('i-thrv').value = patch.threshold_value == null ? '' : patch.threshold_value;
         if ('guided_label' in patch) GUIDED_LABEL = patch.guided_label;
         syncDependentFields();
-        if (patch.guided_label) toast('Applied optimal segmentation parameters');
+        if (patch.toast) toast(patch.toast);
       },
     });
   }

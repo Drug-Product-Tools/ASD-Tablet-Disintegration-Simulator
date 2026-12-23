@@ -122,10 +122,11 @@
     return n ? sum / n : grey[y * w + x];
   }
 
-  function evaluateLabels(grey, w, h, points) {
+  function evaluateLabels(grey, w, h, points, samplePoint) {
+    const getG = samplePoint || (pt => sampleMean(grey, w, h, pt.x, pt.y));
     const byClass = new Map();
     for (const pt of points) {
-      const g = sampleMean(grey, w, h, pt.x, pt.y);
+      const g = getG(pt);
       if (!byClass.has(pt.classId)) byClass.set(pt.classId, []);
       byClass.get(pt.classId).push(g);
     }
@@ -149,7 +150,7 @@
     }
     let ok = 0;
     for (const pt of points) {
-      const g = sampleMean(grey, w, h, pt.x, pt.y);
+      const g = getG(pt);
       let idx = 0; while (idx < cuts.length && g >= cuts[idx]) idx++;
       if (ordered[idx] === pt.classId) ok++;
     }
@@ -169,7 +170,8 @@
       slice: null, loading: false, error: null,
       viewMode: 'overlay', opacity: 0.55, splitPct: 50,
       activeTool: 'ask', points: [], pending: null, hover: null,
-      methodOverride: null, // 'guided' when user chooses label-guided mode
+      methodOverride: null, // 'guided' when using user clicks
+      prevMethod: 'otsu',
       guidedCuts: null, guidedClasses: null, appliedMsg: null,
       dragSplit: false, fetchSeq: 0, timer: null,
     };
@@ -181,7 +183,7 @@
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color:var(--acc)"><circle cx="12" cy="12" r="10"/><line x1="22" y1="12" x2="18" y2="12"/><line x1="6" y1="12" x2="2" y2="12"/><line x1="12" y1="6" x2="12" y2="2"/><line x1="12" y1="22" x2="12" y2="18"/></svg>
             Interactive slice calibration
           </h3>
-          <p class="card-sub">Preview segmentation live on your scan slice, or click pores and powders of different densities to teach the algorithm what is what.</p>
+          <p class="card-sub">Preview segmentation live on your scan slice. Click pores and powders to label them—click any placed marker again to unclick and remove it.</p>
         </div>
         <div class="seg sm" id="cal-vmode" role="group" aria-label="Calibration view mode">
           <button type="button" data-vm="overlay" class="active">Overlay</button>
@@ -208,7 +210,7 @@
             <div id="cal-pins"></div>
             <div id="cal-pending"></div>
             <div class="cal-probe">
-              <span id="cal-probe-txt">Click inside tablet to label a pore or powder grain</span>
+              <span id="cal-probe-txt">Click inside tablet to label · Click a marker to remove it</span>
               <span id="cal-probe-z">z = 0</span>
             </div>
             <div id="cal-ov" hidden style="position:absolute;inset:0;display:grid;place-items:center;background:rgba(9,15,23,.72);color:#CBD5E1;font:500 12px var(--font-mono)">Loading slice…</div>
@@ -249,7 +251,7 @@
                   <option value="multiotsu">Multi-Otsu (pores + 2 powders)</option>
                   <option value="iso50">ISO-50 (peak midpoint)</option>
                   <option value="manual">Manual threshold</option>
-                  <option value="guided">Label-guided (from your clicks)</option>
+                  <option value="guided">Label-guided (your clicks)</option>
                 </select>
               </label>
               <label class="field" style="gap:4px">
@@ -323,17 +325,41 @@
       return applyDenoise(raw, st.slice.w, st.slice.h, cfg.denoise);
     }
 
+    function activePoints() {
+      const onSlice = st.points.filter(p => p.z === st.sliceZ);
+      return new Set(onSlice.map(p => p.classId)).size >= 2 ? onSlice : st.points;
+    }
+
+    function pointGrey(pt, curFil, denoiseMode) {
+      const cfg = opts.getConfig();
+      const mode = denoiseMode != null ? denoiseMode : cfg.denoise;
+      if (st.slice && pt.z === st.sliceZ && curFil) {
+        return sampleMean(curFil, st.slice.w, st.slice.h, pt.x, pt.y);
+      }
+      const sl = cache.get(st.scanKey + ':' + pt.z) || st.slice;
+      if (!sl) return pt.g != null ? pt.g : 128;
+      const raw = cfg.pores_are_bright ? sl.invGrey : sl.grey;
+      const buf = applyDenoise(raw, sl.w, sl.h, mode);
+      return sampleMean(buf, sl.w, sl.h, pt.x, pt.y);
+    }
+
+    function computeCurrentLabelEval(fil) {
+      if (!st.slice || !fil) return null;
+      const use = activePoints();
+      if (new Set(use.map(p => p.classId)).size < 2) return null;
+      return evaluateLabels(fil, st.slice.w, st.slice.h, use, pt => pointGrey(pt, fil));
+    }
+
     function computeRec() {
       if (!st.slice) return null;
-      const pts = st.points.filter(p => p.z === st.sliceZ);
-      const use = pts.length >= 2 ? pts : st.points;
+      const use = activePoints();
       if (new Set(use.map(p => p.classId)).size < 2) return null;
       const cfg = opts.getConfig();
       const raw = cfg.pores_are_bright ? st.slice.invGrey : st.slice.grey;
       let bestF = 'gaussian', best = null, rawScore = 0;
       for (const f of ['none', 'gaussian', 'median']) {
         const buf = applyDenoise(raw, st.slice.w, st.slice.h, f);
-        const ev = evaluateLabels(buf, st.slice.w, st.slice.h, use);
+        const ev = evaluateLabels(buf, st.slice.w, st.slice.h, use, pt => pointGrey(pt, buf, f));
         if (!ev) continue;
         if (f === 'none') rawScore = ev.fisherScore;
         if (!best || ev.accuracyPct > best.accuracyPct || (ev.accuracyPct === best.accuracyPct && ev.fisherScore > best.fisherScore)) {
@@ -342,6 +368,53 @@
       }
       if (!best) return null;
       return {...best, bestDenoise: bestF, totalPoints: use.length, rawFisherScore: rawScore};
+    }
+
+    function syncLabelsToSegmentation() {
+      const use = activePoints();
+      const distinct = new Set(use.map(p => p.classId)).size;
+      const cfg = opts.getConfig();
+      if (distinct >= 2) {
+        if (st.methodOverride !== 'guided') {
+          st.prevMethod = cfg.threshold_method === 'manual' ? st.prevMethod : cfg.threshold_method;
+          st.methodOverride = 'guided';
+        }
+        const fil = getWorkingGrey();
+        const ev = computeCurrentLabelEval(fil);
+        if (ev) {
+          st.guidedCuts = ev.thresholds;
+          st.guidedClasses = ev.orderedClasses;
+          const rawCut = toRaw(ev.poreThreshold);
+          opts.applySettings({threshold_method: 'manual', threshold_value: rawCut, guided_label: `Label-guided (pore cut ${rawCut})`});
+        }
+      } else if (st.methodOverride === 'guided') {
+        st.methodOverride = null;
+        st.guidedCuts = null;
+        st.guidedClasses = null;
+        opts.applySettings({threshold_method: st.prevMethod || 'otsu', threshold_value: null, guided_label: null});
+      }
+      render();
+    }
+
+    function addPoint(pt) {
+      st.points.push(pt);
+      st.pending = null;
+      st.appliedMsg = null;
+      syncLabelsToSegmentation();
+    }
+
+    function removePoint(id) {
+      st.points = st.points.filter(p => p.id !== id);
+      st.pending = null;
+      st.appliedMsg = null;
+      syncLabelsToSegmentation();
+    }
+
+    function clearPoints() {
+      st.points = [];
+      st.pending = null;
+      st.appliedMsg = null;
+      syncLabelsToSegmentation();
     }
 
     function render() {
@@ -365,6 +438,7 @@
       const rawSrc = cfg.pores_are_bright ? invGrey : grey;
       const fil = applyDenoise(rawSrc, w, h, cfg.denoise);
       const hist = buildHist(fil, mask, fullMode);
+      const curEval = computeCurrentLabelEval(fil);
       const rec = computeRec();
 
       q('cal-range-lbl').textContent = `${Math.round(lo)}–${Math.round(hi)}`;
@@ -384,9 +458,17 @@
       } else if (effectiveMethod === 'multiotsu') {
         cuts = multiOtsu(hist); classes = ['pore', 'powder_low', 'powder_high'];
       } else {
-        if (rec && rec.thresholds.length) { cuts = rec.thresholds; classes = rec.orderedClasses; }
-        else if (st.guidedCuts && st.guidedCuts.length) { cuts = st.guidedCuts; classes = st.guidedClasses; }
-        else { cuts = multiOtsu(hist); classes = ['pore', 'powder_low', 'powder_high']; }
+        // Label-guided: reflect ONLY the classes the user actually clicked on the current filtered slice
+        if (curEval && curEval.thresholds.length) {
+          cuts = curEval.thresholds;
+          classes = curEval.orderedClasses;
+        } else if (st.guidedCuts && st.guidedCuts.length && st.guidedClasses && st.guidedClasses.length) {
+          cuts = st.guidedCuts;
+          classes = st.guidedClasses;
+        } else {
+          cuts = [otsu(hist)];
+          classes = ['pore', 'powder_med'];
+        }
       }
 
       const total = w * h;
@@ -445,9 +527,12 @@
           const pi = phaseMap[i] - 1, cid = pi >= 0 ? classes[pi] : 'powder_med';
           let rgb = BY_ID[cid].rgb, al = st.viewMode === 'mask' ? 1 : st.opacity;
           if (cid === 'pore') {
-            rgb = poreType[i] === 2 ? [2, 132, 199] : [234, 88, 12];
+            // Vivid orange for open pores, warm amber for closed pores (distinct from blue Low-ρ powder)
+            rgb = poreType[i] === 2 ? [245, 158, 11] : [234, 88, 12];
             al = st.viewMode === 'mask' ? 1 : Math.min(0.92, st.opacity + 0.25);
-          } else if (!multiSolid && st.viewMode !== 'mask') al = st.opacity * 0.2;
+          } else if (!multiSolid && st.viewMode !== 'mask') {
+            al = effectiveMethod === 'guided' ? st.opacity * 0.45 : st.opacity * 0.22;
+          }
           out[p] = Math.round(fg * (1 - al) + rgb[0] * al);
           out[p + 1] = Math.round(fg * (1 - al) + rgb[1] * al);
           out[p + 2] = Math.round(fg * (1 - al) + rgb[2] * al);
@@ -471,7 +556,7 @@
           + `<text x="${Math.min(224, Math.max(4, c + 2))}" y="${ly}" font-size="8" fill="var(--acc)">${toRaw(c)}</text>`;
       });
       for (const pt of st.points) {
-        const g = sampleMean(fil, w, h, pt.x, pt.y);
+        const g = pointGrey(pt, fil);
         hs += `<circle cx="${g.toFixed(1)}" cy="63" r="3" fill="${BY_ID[pt.classId].hex}" stroke="#fff" stroke-width="0.8"/>`;
       }
       q('cal-hist').innerHTML = hs;
@@ -479,7 +564,9 @@
 
       // Porosity & Phase shares
       const op = tabPx ? (100 * openPx / tabPx) : 0, cl = tabPx ? (100 * closedPx / tabPx) : 0, tot = op + cl;
-      q('cal-por-lbl').innerHTML = `Live slice porosity: <strong class="mono" style="color:var(--ink-strong)">${tot.toFixed(1)}%</strong> <span class="mono" style="font-size:11px">(${op.toFixed(1)}% open · ${cl.toFixed(1)}% closed)</span>`;
+      q('cal-por-lbl').innerHTML = `Live slice porosity: <strong class="mono" style="color:var(--ink-strong)">${tot.toFixed(1)}%</strong> `
+        + `<span class="mono" style="font-size:11px">(<i class="sw" style="background:#EA580C;vertical-align:middle;margin-right:3px"></i>${op.toFixed(1)}% open · `
+        + `<i class="sw" style="background:#F59E0B;vertical-align:middle;margin-right:3px"></i>${cl.toFixed(1)}% closed)</span>`;
 
       const counts = new Uint32Array(classes.length);
       for (let i = 0; i < total; i++) if (phaseMap[i] > 0) counts[phaseMap[i] - 1]++;
@@ -492,7 +579,13 @@
       if (st.points.length) {
         let ok = 0;
         for (const pt of st.points) {
-          const pi = phaseMap[pt.y * w + pt.x] - 1;
+          let pi;
+          if (pt.z === st.sliceZ) {
+            pi = phaseMap[pt.y * w + pt.x] - 1;
+          } else {
+            const g = pointGrey(pt, fil);
+            pi = 0; while (pi < cuts.length && g >= cuts[pi]) pi++;
+          }
           if (pi >= 0 && classes[pi] === pt.classId) ok++;
           else if (classes.length === 2 && pt.classId !== 'pore' && pi >= 0 && classes[pi] !== 'pore') ok++;
         }
@@ -502,11 +595,16 @@
         acc.style.color = ap >= 90 ? 'var(--ok)' : 'var(--o)';
       } else q('cal-acc-lbl').textContent = '';
 
-      // Pins
-      q('cal-pins').innerHTML = st.points.map((pt, idx) => {
+      // Interactive pins on current slice (click pin directly on canvas to unclick/remove)
+      const pinsEl = q('cal-pins');
+      pinsEl.innerHTML = st.points.map((pt, idx) => {
+        if (pt.z !== st.sliceZ) return '';
         const c = BY_ID[pt.classId];
-        return `<div class="cal-pin" style="left:${((pt.x + 0.5) / w * 100).toFixed(2)}%;top:${((pt.y + 0.5) / h * 100).toFixed(2)}%;background:${c.hex}" title="#${idx + 1} ${c.label}">${idx + 1}</div>`;
+        return `<button type="button" class="cal-pin" data-pin-id="${pt.id}" style="left:${((pt.x + 0.5) / w * 100).toFixed(2)}%;top:${((pt.y + 0.5) / h * 100).toFixed(2)}%;background:${c.hex}" title="Click to remove #${idx + 1} (${c.label})" aria-label="Remove #${idx + 1} ${c.label}"><span class="pin-n">${idx + 1}</span><span class="pin-x" aria-hidden="true">✕</span></button>`;
       }).join('');
+      for (const b of pinsEl.querySelectorAll('[data-pin-id]')) {
+        b.onclick = e => { e.stopPropagation(); removePoint(b.dataset.pinId); };
+      }
 
       // Pending click popover
       if (st.pending) {
@@ -520,10 +618,7 @@
           </div>`;
         q('cal-pop-x').onclick = () => { st.pending = null; render(); };
         for (const b of q('cal-pending').querySelectorAll('[data-pick]')) {
-          b.onclick = () => {
-            st.points.push({id: Date.now() + '-' + Math.random().toString(36).slice(2, 6), x: pc.x, y: pc.y, z: st.sliceZ, classId: b.dataset.pick});
-            st.pending = null; st.appliedMsg = null; render();
-          };
+          b.onclick = () => addPoint({id: Date.now() + '-' + Math.random().toString(36).slice(2, 6), x: pc.x, y: pc.y, z: st.sliceZ, classId: b.dataset.pick});
         }
       } else q('cal-pending').innerHTML = '';
 
@@ -532,12 +627,13 @@
       q('cal-seed').hidden = st.points.length > 0;
       q('cal-clear').hidden = st.points.length === 0;
       const pb = q('cal-pts-body');
+      const multiZ = new Set(st.points.map(p => p.z)).size > 1;
       if (!st.points.length) {
-        pb.innerHTML = `<p style="font-size:12px;color:var(--mute);line-height:1.5">Click any dark pore or powder grain on the slice to label it. Once you label at least two different phases, the tool computes the filter and threshold that separate them best.</p>`;
+        pb.innerHTML = `<p style="font-size:12px;color:var(--mute);line-height:1.5">Click any dark pore or powder grain on the slice to label it (click a placed marker again to remove it). Once two or more phases are labeled, the segmentation updates live to match your clicks.</p>`;
       } else {
         const chips = `<div class="lbl-chips">${st.points.map((pt, idx) => {
-          const c = BY_ID[pt.classId], g = Math.round(sampleMean(fil, w, h, pt.x, pt.y));
-          return `<span class="lbl-chip"><span style="width:14px;height:14px;border-radius:50%;background:${c.hex};color:#fff;font:700 9px/14px var(--font-mono);text-align:center">${idx + 1}</span><span>${c.shortLabel}</span><span class="mono" style="color:var(--mute);font-size:10px">g=${toRaw(g)}</span><button type="button" data-del="${pt.id}" aria-label="Remove point ${idx + 1}">✕</button></span>`;
+          const c = BY_ID[pt.classId], g = Math.round(pointGrey(pt, fil));
+          return `<span class="lbl-chip"><span style="width:14px;height:14px;border-radius:50%;background:${c.hex};color:#fff;font:700 9px/14px var(--font-mono);text-align:center">${idx + 1}</span><span>${c.shortLabel}</span><span class="mono" style="color:var(--mute);font-size:10px">g=${toRaw(g)}${multiZ ? ' z=' + pt.z : ''}</span><button type="button" data-del="${pt.id}" aria-label="Remove point ${idx + 1}">✕</button></span>`;
         }).join('')}</div>`;
         let recHtml = '';
         if (rec) {
@@ -558,11 +654,11 @@
             </div>
           </div>`;
         } else {
-          recHtml = `<p style="font-size:11.5px;color:var(--o);margin-top:8px">Label at least one more region from a different class (e.g., a pore and a powder) to compute optimal parameters.</p>`;
+          recHtml = `<p style="font-size:11.5px;color:var(--o);margin-top:8px">Label at least one more region from a different class (e.g., a pore and a powder) to update segmentation from your clicks.</p>`;
         }
         pb.innerHTML = `<div style="display:grid;gap:10px">${chips}${recHtml}</div>`;
         for (const b of pb.querySelectorAll('[data-del]')) {
-          b.onclick = () => { st.points = st.points.filter(p => p.id !== b.dataset.del); st.appliedMsg = null; render(); };
+          b.onclick = () => removePoint(b.dataset.del);
         }
         const applyBtn = q('cal-apply');
         if (applyBtn && rec) {
@@ -571,7 +667,13 @@
             st.methodOverride = 'guided';
             st.guidedCuts = rec.thresholds;
             st.guidedClasses = rec.orderedClasses;
-            opts.applySettings({denoise: rec.bestDenoise, threshold_method: 'manual', threshold_value: rawCut, guided_label: `Label-guided (pore cut ${rawCut})`});
+            opts.applySettings({
+              denoise: rec.bestDenoise,
+              threshold_method: 'manual',
+              threshold_value: rawCut,
+              guided_label: `Label-guided (pore cut ${rawCut})`,
+              toast: 'Applied optimal segmentation parameters',
+            });
             st.appliedMsg = `Applied ${rec.bestDenoise} filter + pore cut ${rawCut}`;
             render();
           };
@@ -622,6 +724,7 @@
     }
     q('cal-z').oninput = e => {
       st.sliceZ = +e.target.value;
+      st.pending = null;
       q('cal-z-lbl').textContent = `z = ${st.sliceZ} (${st.zStart}–${st.zEnd})`;
       clearTimeout(st.timer);
       st.timer = setTimeout(() => loadSlice(st.sliceZ), 110);
@@ -635,11 +738,16 @@
       const v = e.target.value;
       if (v === 'guided') {
         st.methodOverride = 'guided';
-        const rec = computeRec();
-        if (rec) opts.applySettings({threshold_method: 'manual', threshold_value: toRaw(rec.poreThreshold), guided_label: `Label-guided (pore cut ${toRaw(rec.poreThreshold)})`});
+        const ev = computeCurrentLabelEval(getWorkingGrey());
+        if (ev) {
+          st.guidedCuts = ev.thresholds; st.guidedClasses = ev.orderedClasses;
+          const rawCut = toRaw(ev.poreThreshold);
+          opts.applySettings({threshold_method: 'manual', threshold_value: rawCut, guided_label: `Label-guided (pore cut ${rawCut})`});
+        }
         render();
       } else {
         st.methodOverride = null;
+        st.prevMethod = v;
         const patch = {threshold_method: v, guided_label: null};
         if (v === 'manual' && st.slice) {
           const hist = buildHist(getWorkingGrey(), st.slice.mask, opts.getConfig().envelope_mode === 'full');
@@ -649,13 +757,17 @@
         render();
       }
     };
-    q('cal-denoise').onchange = e => { opts.applySettings({denoise: e.target.value}); render(); };
+    q('cal-denoise').onchange = e => {
+      opts.applySettings({denoise: e.target.value});
+      if (st.methodOverride === 'guided') syncLabelsToSegmentation();
+      else render();
+    };
     q('cal-man').oninput = e => {
       const raw = toRaw(+e.target.value);
       opts.applySettings({threshold_method: 'manual', threshold_value: raw, guided_label: null});
       render();
     };
-    q('cal-clear').onclick = () => { st.points = []; st.pending = null; st.appliedMsg = null; render(); };
+    q('cal-clear').onclick = clearPoints;
     q('cal-seed').onclick = () => {
       if (!st.slice) return;
       const {w, h, mask} = st.slice, fullMode = opts.getConfig().envelope_mode === 'full';
@@ -678,8 +790,13 @@
         return {id: 'seed-' + idx + '-' + st.sliceZ, x: item.x, y: item.y, z: st.sliceZ, classId: pk.cid};
       });
       st.pending = null; st.appliedMsg = null;
-      render();
+      syncLabelsToSegmentation();
     };
+
+    // Dismiss popover on Escape
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && st.pending) { st.pending = null; render(); }
+    });
 
     // Split wipe drag
     const bar = q('cal-split-bar');
@@ -698,7 +815,25 @@
       const r = cv.getBoundingClientRect();
       const nx = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
       const ny = Math.max(0, Math.min(1, (e.clientY - r.top) / r.height));
-      return {x: Math.min(st.slice.w - 1, Math.floor(nx * st.slice.w)), y: Math.min(st.slice.h - 1, Math.floor(ny * st.slice.h)), pctX: nx * 100, pctY: ny * 100};
+      return {
+        x: Math.min(st.slice.w - 1, Math.floor(nx * st.slice.w)),
+        y: Math.min(st.slice.h - 1, Math.floor(ny * st.slice.h)),
+        pctX: nx * 100, pctY: ny * 100,
+        pxX: e.clientX - r.left, pxY: e.clientY - r.top, rectW: r.width, rectH: r.height,
+      };
+    }
+
+    function findNearPin(c) {
+      if (!st.slice) return null;
+      const {w, h} = st.slice;
+      let hit = null, bestD = 11; // 11px forgiving unclick radius in screen pixels
+      for (const pt of st.points) {
+        if (pt.z !== st.sliceZ) continue;
+        const px = ((pt.x + 0.5) / w) * c.rectW, py = ((pt.y + 0.5) / h) * c.rectH;
+        const d = Math.hypot(px - c.pxX, py - c.pxY);
+        if (d < bestD) { bestD = d; hit = pt; }
+      }
+      return hit;
     }
 
     cv.addEventListener('mousemove', e => {
@@ -712,15 +847,17 @@
       const lbl = cid === 'pore' ? (ls.poreType[i] === 2 ? 'Closed pore' : 'Open pore') : BY_ID[cid].shortLabel;
       q('cal-probe-txt').textContent = `(${c.x}, ${c.y}) · Grey ${toRaw(g)} · ${lbl}`;
     });
-    cv.addEventListener('mouseleave', () => { q('cal-probe-txt').textContent = 'Click inside tablet to label a pore or powder grain'; });
+    cv.addEventListener('mouseleave', () => { q('cal-probe-txt').textContent = 'Click inside tablet to label · Click a marker to remove it'; });
     cv.addEventListener('click', e => {
       const c = coords(e), ls = st._lastSeg;
       if (!c || !ls) return;
+      // Clicking on or very near an existing marker toggles (unclicks) it
+      const near = findNearPin(c);
+      if (near) { removePoint(near.id); return; }
       const i = c.y * st.slice.w + c.x;
       if (!ls.fullMode && !st.slice.mask[i]) { st.pending = null; render(); return; }
       if (st.activeTool !== 'ask') {
-        st.points.push({id: Date.now() + '-' + Math.random().toString(36).slice(2, 6), x: c.x, y: c.y, z: st.sliceZ, classId: st.activeTool});
-        st.pending = null; st.appliedMsg = null; render();
+        addPoint({id: Date.now() + '-' + Math.random().toString(36).slice(2, 6), x: c.x, y: c.y, z: st.sliceZ, classId: st.activeTool});
       } else {
         const g = Math.round(sampleMean(ls.fil, st.slice.w, st.slice.h, c.x, c.y));
         st.pending = {x: c.x, y: c.y, g, pctX: c.pctX, pctY: c.pctY};
@@ -733,7 +870,7 @@
         if (st.scanKey !== scanKey) {
           cache.clear();
           st.scanKey = scanKey;
-          st.points = []; st.pending = null; st.methodOverride = null; st.appliedMsg = null; st.slice = null;
+          st.points = []; st.pending = null; st.methodOverride = null; st.guidedCuts = null; st.guidedClasses = null; st.appliedMsg = null; st.slice = null;
         }
         st.zStart = z0; st.zEnd = z1;
         q('cal-z').min = z0; q('cal-z').max = z1;
@@ -743,11 +880,11 @@
       },
       refresh() {
         const cfg = opts.getConfig();
-        if (cfg.threshold_method !== 'manual') st.methodOverride = null;
+        if (cfg.threshold_method !== 'manual') { st.methodOverride = null; st.prevMethod = cfg.threshold_method; }
         render();
       },
       reset() {
-        st.methodOverride = null; st.appliedMsg = null; render();
+        st.points = []; st.pending = null; st.methodOverride = null; st.guidedCuts = null; st.guidedClasses = null; st.appliedMsg = null; render();
       },
     };
   }
