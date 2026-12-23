@@ -16,6 +16,7 @@
 
 - [1. How to Use](#1-how-to-use)
   - [Install & Update](#install--update)
+  - [Try It With an Actual Micro-CT File (Zenodo Example)](#try-it-with-an-actual-micro-ct-file-zenodo-example)
   - [Loading Your Own Micro-CT Scan](#loading-your-own-micro-ct-scan)
   - [4-Step Desktop Workflow](#4-step-desktop-workflow)
   - [Exporting 3D Simulations](#exporting-3d-simulations)
@@ -63,6 +64,25 @@ python -m tabpore app
 
 Open the printed local URL (typically `http://127.0.0.1:8765`) and click **Disintegration** in the top navigation bar (or go directly to `/disintegration`).
 
+### Try It With an Actual Micro-CT File (Zenodo Example)
+
+A ready-to-run real pharmaceutical tablet micro-CT scan is included directly in this repository so you can test the full `tabpore` → **ASD Tablet Disintegration Simulator** workflow right away without downloading a multi-gigabyte archive:
+
+- **Included sample CT file:** [`examples/data/zenodo_8284414_ScanA_25pct_40um_bin4.tif`](examples/data/zenodo_8284414_ScanA_25pct_40um_bin4.tif) (7.88 MB, `170 × 283 × 286` voxels, isotropic **`40 µm`** voxel spacing)
+- **Quick CLI run (~10 seconds):**
+  ```bash
+  tabpore run examples/data/zenodo_8284414_ScanA_25pct_40um_bin4.tif -o out_scanA --voxel-size 40 --viewer-data
+  ```
+  Then launch `python -m tabpore app`, open **Disintegration**, click **`Attach results folder…`**, and select `out_scanA` (or upload `zenodo_8284414_ScanA_25pct_40um_bin4.tif` directly in the `tabpore` web app with voxel size `40 µm` and click **`Disintegration →`** when finished).
+- **Full native `10 µm` Zenodo scans:** To run at the original unbinned `10 µm` resolution (Scan A 25% laser `20230206_XRH_3299_OLK_PHAR08616-DOSF_25.zip`, Scan B 40%/55% laser, and Dragonfly reference data), download directly from Zenodo: https://doi.org/10.5281/zenodo.8284414
+
+> [!NOTE]
+> **Data Attribution & License (CC BY 4.0)** — Full details in [`examples/data/ATTRIBUTION.md`](examples/data/ATTRIBUTION.md):
+> - **Dataset:** Katsamenis, O. L., Ghanizadeh Tabriz, A., Gonot-Munck, Q., Baudoux, A., Garg, V., Farnish, R., Hui, H.-W., Boersen, N., Roberts, S., Jones, J., & Douroumis, D. (2023). *3D Printing of Personalised Carvedilol Tablets Using Selective Laser Sintering - Underlying Data* [Data set]. Zenodo. https://doi.org/10.5281/zenodo.8284414
+> - **Accompanying Article:** Ghanizadeh Tabriz, A., Gonot-Munck, Q., Baudoux, A., Garg, V., Farnish, R., Katsamenis, O. L., Hui, H.-W., Boersen, N., Roberts, S., Jones, J., & Douroumis, D. (2023). *3D Printing of Personalised Carvedilol Tablets Using Selective Laser Sintering*. *Pharmaceutics*, 15(9), 2230. https://doi.org/10.3390/pharmaceutics15092230
+> - **License:** [Creative Commons Attribution 4.0 International (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/).
+> - **Modifications made to the included sample file:** Derived from `20230206_XRH_3299_OLK_PHAR08616-DOSF_25.zip` (Scan A, 25% laser, native `10 µm`) by (1) removing bottom sample-holder slices `0–107`, (2) 4× isotropic block-averaging to `40 µm` (`170 × 283 × 286` voxels), and (3) lossless `zlib` TIFF compression (978 MB → 7.88 MB). No endorsement by the original authors or institutions is implied.
+
 ### Loading Your Own Micro-CT Scan
 
 You can drive the simulator directly from any reconstructed tablet scan processed by `tabpore` (real micro-CT slices or 3D TIFF/NRRD/NIfTI volumes):
@@ -73,9 +93,9 @@ You can drive the simulator directly from any reconstructed tablet scan processe
 
 ### 4-Step Desktop Workflow
 
-1. **`1 · Formulation & Voxels`** — Pick a completed `tabpore` micro-CT scan (or a built-in literature exemplar: Ghanizadeh Tabriz et al. 2023 Scan A / Scan B, or the 5-component 66% HPMC ASD benchmark), choose the simulation voxel size $\Delta x \in \{10, 25, 50, 100\}\ \mu\text{m}$, add formulation components ($w\% \to \text{true } v\%$), set each component's **volume PSD** (`D10 / D50 / D90` or upload an empirical laser-diffraction CSV), and inspect both the **full 3D voxelized CT tablet** and the **2D voxel-scale homogeneous blend** preview.
+1. **`1 · Formulation & Voxels`** — Pick a completed `tabpore` micro-CT scan (or a built-in literature exemplar), choose any simulation voxel size **$\Delta x \in [0.5, 100]\ \mu\text{m}$** (`0.5, 1, 2, 5, 10, 25, 50, 100 µm` presets or custom numeric input), pick **Domain** (**`Full CT Tablet`** or **`True-Scale CT RVE (exact Δx)`** where every voxel literally equals $\Delta x$ down to **`0.5 µm`**) and **Grid Resolution** (**`Standard` / `Fine` / `Ultra-Fine`**), build your formulation ($w\% \to \text{true } v\%$) with per-component **volume PSD** (`D10 / D50 / D90` or empirical laser-diffraction CSV), and inspect the **3D voxelized CT**, **real mid-Z 2D spherical cross-section probe**, and live **3D Spherical PSD & Spatial Homogeneity Check**.
 2. **`2 · Component Params & Run`** — Click each added component (or *Tablet Matrix, Medium & Endpoint*) to edit only the physics parameters belonging to that component. Quantified literature ranges appear as shaded green bands; parameters lacking universal literature values are clearly labeled **`User input`**. Click **▶ Run 3D Disintegration Simulation**.
-3. **`3 · Results & Top-5 Levers`** — Scrub or play the interactive **3D micro-CT voxel CA tablet** (defaults to **Full tablet**, with **Cut-away** and **Mid-slice** views and **Disintegration / CT Pores / PSD Blend** color modes), inspect the synced 4-curve kinetics plot, review **What limits disintegration** (knock-out bottleneck ranking, primary output) and the illustrative disintegration time range (secondary output), and interactively test the auto-ranked **Top 5 Highest-Impact Parameters** with one-click re-run.
+3. **`3 · Results & Top-5 Levers`** — Scrub or play the interactive **3D micro-CT voxel CA tablet/RVE** (defaults to **Full**, with **Cut-away** and **Mid-slice** views and **Disintegration / CT Pores / PSD Blend** color modes), inspect the synced 4-curve kinetics plot, review **What limits disintegration** (knock-out bottleneck ranking, primary output) and the illustrative disintegration time range (secondary output), and interactively test the auto-ranked **Top 5 Highest-Impact Parameters** with one-click re-run.
 4. **`4 · Compare & Calibrate`** — Pin runs side by side (including a 1-click *Scan A vs Scan B + Rescued* comparison) and optionally run **Phase 2 USP ⟨701⟩ calibration** to anchor the open gel-growth constant $k_{\text{gel}}$ to a single experimental disintegration time.
 
 ### Exporting 3D Simulations
@@ -95,11 +115,18 @@ From the **3D Micro-CT Voxel CA** card in Tab 3, you can export the full time-ev
 ```python
 from asd_disint import simulate_disintegration, export_3d_bundle
 
-payload = {"exemplar_id": "exemplar_scan_a"}
+# Full tablet or True-Scale Micro-CT RVE down to 0.5 µm voxels
+payload = {
+    "exemplar_id": "exemplar_scan_a",
+    "sim_domain": "micro_rve",          # or "full_tablet"
+    "grid_preset": "fine",              # "standard" | "fine" | "ultrafine"
+    "structure": {"sim_voxel_um": 2.0}, # 0.5 – 100 µm
+}
 result = simulate_disintegration(payload)
 
 print("Primary bottleneck:", result["bottlenecks"][0]["title"])
 print("Illustrative median time (s):", result["predicted_time"]["median_s"])
+print("3D verification:", result["voxel_blend"]["verification"]["homogeneity_index_pct"], "% homogeneous")
 
 export_3d_bundle(result, "asd_3d_export.zip", payload=payload)
 ```
@@ -126,16 +153,17 @@ $$F_{V,i}(d) = \Phi\!\left(\frac{\ln d - \mu_i}{\sigma_{\pm,i}}\right), \qquad \
 
 - **From actual measured PSD data** — uploaded or pasted laser-diffraction volume bins $\{(d_k, v_k)\}$ integrated directly on the empirical cumulative volume curve.
 
-### 2.2 Full Voxelized Micro-CT Tablet Basis & Continuous PSD Voxel Mapping
+### 2.2 Micro-CT Voxel Basis, Volume-Exact 3D Spherical PSD Packing & Random Homogeneous Mixing
 
-Every simulation runs directly on the **full 3D voxelized micro-CT tablet** (loaded from a completed `tabpore` scan's segmented `viewer/labels_*.png` atlas or `labels.npy` with structure-preserving resampling that maintains tablet silhouette, open pores, and closed pores). Because conventional X-ray micro-CT resolves **pore vs. solid** ($\varepsilon_{\text{open}}, \varepsilon_{\text{closed}}$) without distinguishing organic excipients of similar attenuation, each component's solid volume splits continuously at the voxel Nyquist cutoff $d_{\text{res}} = 1.4\,\Delta x$:
+Simulations run directly on segmented micro-CT pore/solid volumes (from `tabpore`'s `viewer/labels_*.png` atlas or `labels.npy`) in either **`Full CT Tablet`** mode or **`True-Scale CT RVE`** mode (where every voxel literally has physical edge $\Delta x \in [0.5, 100]\ \mu\text{m}$). Because conventional X-ray micro-CT resolves **pore vs. solid** ($\varepsilon_{\text{open}}, \varepsilon_{\text{closed}}$) without distinguishing organic excipients of similar attenuation, each component's solid volume splits continuously at the voxel Nyquist cutoff $d_{\text{res}} = 1.4\,\Delta x$ (down to $0.7\ \mu\text{m}$ at $\Delta x = 0.5\ \mu\text{m}$):
 
 $$f_{\text{res},i}(\Delta x) = 1 - F_{V,i}(1.4\,\Delta x), \qquad f_{\text{sub},i}(\Delta x) = F_{V,i}(1.4\,\Delta x)$$
 
 $$\phi_{\text{res},i} = \phi_i\,f_{\text{res},i}, \qquad \phi_{\text{sub},i} = \phi_i\,f_{\text{sub},i}$$
 
-- **Resolved coarse tail** ($\phi_{\text{res},i}$, $d \ge 1.4\,\Delta x$): seeded inside CT solid voxels (`labels == 1`) as **polydisperse 3D particle domains** whose diameters are sampled directly from the upper tail of $F_{V,i}(d)$.
-- **Sub-voxel fines** ($\phi_{\text{sub},i}$, $d < 1.4\,\Delta x$): homogenized across the fine-matrix effective medium inside the CT solid mask.
+- **Volume-PSD-exact discrete 3D spheres** ($\phi_{\text{res},i}$, $d \ge 1.4\,\Delta x$): To prevent $d^3$ large-particle over-representation, each resolved PSD bin $k$ generates discrete spheres of radius $r_k = d_k / (2\Delta x)$ in number count $N_{i,k} \approx (N_{\text{solid}}\,\phi_{\text{res},i}\,w_{V,i,k}) / V_{\text{sphere}}(r_k)$, so the **realized 3D voxel volume distribution matches $F_{V,i}(d)$**.
+- **Maximally random homogeneous multi-component mixing**: All components' spheres are **pooled into a single queue**, randomly shuffled across all components within narrow size strata, and placed at uniformly random 3D coordinates inside the CT solid mask (`labels == 1`) with an octant-balance tie-breaker (and unbiased boundary-padded centers in `micro_rve` mode). Residual interstitial solid wedges between touching spheres beyond the sub-voxel reserve grow onto their nearest spherical grain via 3D Euclidean distance transform, avoiding artificial 1-voxel dust while reporting direct **3D octant spatial homogeneity (%)** and **realized vs. target spherical $(D_{10}, D_{50}, D_{90})$**.
+- **Sub-voxel fines** ($\phi_{\text{sub},i}$, $d < 1.4\,\Delta x$): reserved at exact volume fraction $\sum_i \phi_{\text{sub},i}$ as the homogeneous fine-matrix effective medium inside the CT solid mask.
 
 ### 2.3 Corrected 3D Site Percolation Threshold
 

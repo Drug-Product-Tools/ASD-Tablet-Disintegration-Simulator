@@ -60,6 +60,8 @@
     runId: null,
     structure: null,
     simVoxelUm: 25,
+    simDomain: 'full_tablet',   // 'full_tablet' | 'micro_rve'
+    gridPreset: 'standard',     // 'standard' | 'fine' | 'ultrafine'
     seed: 42,
     formulation: [],
     medium: null,
@@ -116,11 +118,27 @@
     return `${(sec / 60).toFixed(1)} min`;
   }
 
+  function fmtUm(v) {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return '—';
+    return n < 10 ? n.toFixed(1) : String(Math.round(n));
+  }
+
   function b64ToU8(b64) {
     const bin = atob(b64);
     const arr = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
     return arr;
+  }
+
+  function b64ToI16(b64) {
+    const u8 = b64ToU8(b64);
+    return new Int16Array(u8.buffer, u8.byteOffset, Math.floor(u8.byteLength / 2));
+  }
+
+  function b64ToU16(b64) {
+    const u8 = b64ToU8(b64);
+    return new Uint16Array(u8.buffer, u8.byteOffset, Math.floor(u8.byteLength / 2));
   }
 
   function mulberry32(a) {
@@ -143,9 +161,10 @@
     return 0.5 * (1 + erfApprox(z / Math.SQRT2));
   }
 
-  // Analytical volume PSD split (matches parameters.py psd_volume_distribution)
+  // Analytical volume PSD split (matches parameters.py psd_volume_distribution down to 0.5 µm)
   function evalPsdSplit(row, dx) {
-    const cutoff = Math.max(1, dx * 1.4);
+    const vx = Math.max(0.5, Number(dx) || 25);
+    const cutoff = Math.max(0.7, vx * 1.4);
     const bins = Array.isArray(row.psd_bins) && row.psd_bins.length >= 2 ? row.psd_bins : null;
     if (bins) {
       let fRes = 0;
@@ -166,8 +185,8 @@
         fSub: 1 - fRes,
       };
     }
-    const d50 = Math.max(1, Number(row.d50_um) || 65);
-    const d10 = Math.max(0.5, Math.min(Number(row.d10_um) || d50 * 0.45, d50 * 0.95));
+    const d50 = Math.max(0.2, Number(row.d50_um) || 65);
+    const d10 = Math.max(0.1, Math.min(Number(row.d10_um) || d50 * 0.45, d50 * 0.95));
     const d90 = Math.max(d50 * 1.05, Number(row.d90_um) || d50 * 2.0);
     const z90 = 1.2815515655;
     const mu = Math.log(d50);
@@ -300,12 +319,21 @@
     if (sw) sw.value = state.sourceKey;
     $('wb-title').textContent = state.structure?.source_label || 'ASD Tablet Disintegration Simulator';
     const s = state.structure || {};
+    const domLbl = state.simDomain === 'micro_rve' ? 'True-Scale RVE' : 'Full Tablet';
     $('wb-meta').textContent =
       `CT ε_open ${s.open_porosity_pct ?? '—'}% · ε_closed ${s.closed_porosity_pct ?? '—'}% · ` +
-      `R_e ${s.effective_radius_um ?? '—'} µm · τ ${s.tortuosity ?? '—'} · Sim Δx = ${state.simVoxelUm} µm`;
+      `R_e ${s.effective_radius_um ?? '—'} µm · Sim Δx = ${state.simVoxelUm} µm (${domLbl} · ${state.gridPreset})`;
     $('cfg-seed').value = state.seed;
+    const vxInp = $('cfg-voxel-um');
+    if (vxInp) vxInp.value = state.simVoxelUm;
     document.querySelectorAll('#voxel-size-group .seg-btn').forEach((b) => {
-      b.classList.toggle('active', Number(b.dataset.um) === state.simVoxelUm);
+      b.classList.toggle('active', Math.abs(Number(b.dataset.um) - state.simVoxelUm) < 1e-6);
+    });
+    document.querySelectorAll('#sim-domain-group .seg-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.dom === state.simDomain);
+    });
+    document.querySelectorAll('#grid-preset-group .seg-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.gp === state.gridPreset);
     });
   }
 
@@ -400,6 +428,7 @@
 
   function renderCtMetricsStrip() {
     const s = state.structure || {};
+    const domTxt = state.simDomain === 'micro_rve' ? 'True-Scale CT RVE (exact Δx)' : 'Full CT Tablet';
     $('ct-metrics-strip').innerHTML = `
       <span>Tablet: <b>Ø ${s.diameter_mm} × ${s.thickness_mm} mm</b></span>
       <span>Open porosity: <b>${s.open_porosity_pct}%</b></span>
@@ -407,7 +436,7 @@
       <span>Throat R_e: <b>${s.effective_radius_um} µm</b></span>
       <span>Tortuosity τ: <b>${s.tortuosity}</b></span>
       <span>Dry σ_t: <b>${state.params.dry_tensile_mpa?.toFixed(2)} MPa</b></span>
-      <span>Sim Δx: <b>${state.simVoxelUm} µm</b> (cutoff ${(state.simVoxelUm * 1.4).toFixed(0)} µm)</span>
+      <span>Sim Δx: <b>${state.simVoxelUm} µm</b> (cutoff ${fmtUm(state.simVoxelUm * 1.4)} µm · ${domTxt})</span>
     `;
   }
 
@@ -432,7 +461,7 @@
       const chipTxt = isEmp
         ? `Emp · ${resPct}% res`
         : (resPct >= 95 ? `${resPct}% res` : resPct <= 5 ? `${100 - resPct}% sub` : `${resPct}% res · ${100 - resPct}% sub`);
-      const chipTip = `Volume PSD at Δx=${state.simVoxelUm} µm (cutoff ${psd.cutoff.toFixed(0)} µm): ${resPct}% resolved polydisperse domains, ${100 - resPct}% sub-voxel homogeneous blend`;
+      const chipTip = `Volume PSD at Δx=${state.simVoxelUm} µm (cutoff ${fmtUm(psd.cutoff)} µm): ${resPct}% discrete 3D spheres, ${100 - resPct}% sub-voxel homogeneous fines`;
       return `
         <tr data-idx="${idx}">
           <td>
@@ -447,9 +476,9 @@
           <td><input type="number" data-f="weight_pct" min="0" max="100" step="0.5" value="${row.weight_pct}"></td>
           <td><input type="number" data-f="true_density_g_cm3" min="0.5" max="3.5" step="0.01" value="${row.true_density_g_cm3}"></td>
           <td class="mono" style="text-align:right;font-weight:600">${vPct}%</td>
-          <td><input type="number" data-f="d10_um" min="0.5" max="400" step="1" value="${row.d10_um ?? 20}" ${isEmp ? 'disabled title="Derived from uploaded empirical PSD"' : ''}></td>
-          <td><input type="number" data-f="d50_um" min="1" max="500" step="1" value="${row.d50_um ?? 60}" ${isEmp ? 'disabled title="Derived from uploaded empirical PSD"' : ''}></td>
-          <td><input type="number" data-f="d90_um" min="2" max="1000" step="1" value="${row.d90_um ?? 140}" ${isEmp ? 'disabled title="Derived from uploaded empirical PSD"' : ''}></td>
+          <td><input type="number" data-f="d10_um" min="0.1" max="400" step="0.5" value="${row.d10_um ?? 20}" ${isEmp ? 'disabled title="Derived from uploaded empirical PSD"' : ''}></td>
+          <td><input type="number" data-f="d50_um" min="0.2" max="500" step="0.5" value="${row.d50_um ?? 60}" ${isEmp ? 'disabled title="Derived from uploaded empirical PSD"' : ''}></td>
+          <td><input type="number" data-f="d90_um" min="0.5" max="1000" step="0.5" value="${row.d90_um ?? 140}" ${isEmp ? 'disabled title="Derived from uploaded empirical PSD"' : ''}></td>
           <td><span class="vreg-chip ${cls}" title="${esc(chipTip)}">${chipTxt}</span></td>
           <td style="text-align:right;white-space:nowrap">
             <button type="button" class="btn ghost sm" data-psd="${idx}" title="Inspect volume PSD curve or upload measured CSV">PSD</button>
@@ -525,20 +554,21 @@
 
     $('setup1-perc-note').textContent =
       `3D site percolation reference p_c = ${(pc * 100).toFixed(2)}% (simple cubic 6-connected). ` +
-      `Each component's D10/D50/D90 (or empirical CSV) volume PSD determines how much forms polydisperse resolved domains vs. fine sub-voxel blend.`;
+      `Each component's volume PSD is voxelized into discrete 3D spheres pooled and randomly interleaved across all components inside the CT solid mask.`;
 
     const warns = conv.map((c) => c.asymWarn).filter(Boolean);
     $('setup1-psd-warns').innerHTML = warns.length ? warns.map((w) => `⚠ ${esc(w)}`).join('<br>') : '';
 
     // Update blend summary text on Tab 1 right card
-    let modeLabel = 'PSD Polydisperse + Sub-voxel';
+    let modeLabel = '3D Spherical PSD + Sub-voxel';
     if (totResPct <= 10) modeLabel = 'Homogenized effective medium';
-    else if (totSubPct <= 10) modeLabel = 'PSD Particle-resolved';
+    else if (totSubPct <= 10) modeLabel = '3D Spherical Particle-Resolved';
     $('blend-mode-badge').textContent = modeLabel;
+    const cutTxt = fmtUm(state.simVoxelUm * 1.4);
     $('blend-explain').textContent =
-      `At Δx = ${state.simVoxelUm} µm (cutoff ${(state.simVoxelUm * 1.4).toFixed(0)} µm), ` +
-      `${totResPct.toFixed(0)}% of solid tablet volume is placed as polydisperse particle domains sampled from each component's volume PSD tail, ` +
-      `while ${totSubPct.toFixed(0)}% (fines < ${(state.simVoxelUm * 1.4).toFixed(0)} µm) forms the homogeneous sub-voxel effective medium.`;
+      `At Δx = ${state.simVoxelUm} µm (cutoff ${cutTxt} µm, ${state.simDomain === 'micro_rve' ? 'true-scale CT RVE' : 'full CT tablet'}), ` +
+      `${totResPct.toFixed(0)}% of CT solid volume is packed with volume-PSD-exact 3D spheres randomly mixed across all components, ` +
+      `while ${totSubPct.toFixed(0)}% (fines < ${cutTxt} µm) forms the homogeneous sub-voxel matrix.`;
   }
 
   // ── Volume PSD Viewer & Empirical Upload Modal ──────────────────────────
@@ -561,12 +591,12 @@
     const isEmp = psd.source === 'empirical_psd';
     $('psd-dlg-badge').textContent = isEmp ? `Empirical PSD (${row.psd_bins.length} bins)` : 'Split log-normal (D10/D50/D90)';
     $('psd-dlg-meta').textContent =
-      `D10 = ${psd.d10} µm · D50 = ${psd.d50} µm · D90 = ${psd.d90} µm · Cutoff 1.4·Δx = ${psd.cutoff.toFixed(0)} µm ` +
-      `→ ${(psd.fRes * 100).toFixed(1)}% resolved / ${(psd.fSub * 100).toFixed(1)}% sub-voxel`;
+      `D10 = ${psd.d10} µm · D50 = ${psd.d50} µm · D90 = ${psd.d90} µm · Cutoff 1.4·Δx = ${fmtUm(psd.cutoff)} µm ` +
+      `→ ${(psd.fRes * 100).toFixed(1)}% spheres / ${(psd.fSub * 100).toFixed(1)}% sub-voxel`;
 
     const W = 600, H = 185, pad = { l: 38, r: 16, t: 14, b: 28 };
     const pw = W - pad.l - pad.r, ph = H - pad.t - pad.b;
-    const dMin = Math.max(1, Math.min(psd.d10 * 0.25, psd.cutoff * 0.4, 2));
+    const dMin = Math.max(0.2, Math.min(psd.d10 * 0.25, psd.cutoff * 0.4, 1.5));
     const dMax = Math.max(psd.d90 * 2.4, psd.cutoff * 2.5, 400);
     const lnMin = Math.log(dMin), lnMax = Math.log(dMax);
     const xOf = (d) => pad.l + ((Math.log(Math.max(dMin, Math.min(dMax, d))) - lnMin) / (lnMax - lnMin)) * pw;
@@ -606,8 +636,8 @@
       html += `<rect x="${x.toFixed(1)}" y="${(pad.t + ph - h).toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" fill="${col}" opacity="0.82" rx="1.5"/>`;
     }
 
-    // X-axis log ticks
-    for (const tk of [2, 5, 10, 25, 50, 100, 250, 500]) {
+    // X-axis log ticks (down to 0.5 µm)
+    for (const tk of [0.5, 1, 2, 5, 10, 25, 50, 100, 250, 500]) {
       if (tk < dMin || tk > dMax) continue;
       const tx = xOf(tk);
       html += `<line x1="${tx.toFixed(1)}" y1="${pad.t + ph}" x2="${tx.toFixed(1)}" y2="${pad.t + ph + 4}" stroke="${txtCol}"/>`;
@@ -617,93 +647,51 @@
     // Cutoff line at 1.4 * dx
     const cx = xOf(psd.cutoff);
     html += `<line x1="${cx.toFixed(1)}" y1="${pad.t}" x2="${cx.toFixed(1)}" y2="${pad.t + ph}" stroke="#EF4444" stroke-width="1.8" stroke-dasharray="4,3"/>`;
-    html += `<text x="${Math.min(W - 85, cx + 5).toFixed(1)}" y="${pad.t + 11}" font-size="10" font-weight="600" fill="#EF4444" font-family="ui-monospace,monospace">1.4·Δx = ${psd.cutoff.toFixed(0)} µm</text>`;
+    html += `<text x="${Math.min(W - 95, cx + 5).toFixed(1)}" y="${pad.t + 11}" font-size="10" font-weight="600" fill="#EF4444" font-family="ui-monospace,monospace">1.4·Δx = ${fmtUm(psd.cutoff)} µm</text>`;
     svg.innerHTML = html;
   }
 
-  // ── 2D Polydisperse Voxel-Scale Blend Probe (Tab 1 secondary tab) ───────
+  // ── 2D Real Micro-CT Mid-Slice Spherical Blend Probe (Tab 1 secondary tab) ──
+  function pickNiceScaleUm(spanUm) {
+    const target = spanUm * 0.28;
+    const steps = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000];
+    let best = steps[0];
+    for (const s of steps) {
+      if (s <= target * 1.25) best = s;
+    }
+    return best;
+  }
+
   function renderBlend2D() {
     const cv = $('blend-2d');
     if (!cv) return;
     const ctx = cv.getContext('2d');
     const W = cv.width, H = cv.height;
-    const conv = computeVolumeFractions(state.formulation);
-    const nCells = state.simVoxelUm <= 12 ? 48 : state.simVoxelUm <= 30 ? 32 : state.simVoxelUm <= 60 ? 20 : 12;
-    const cellPx = W / nCells;
+    const pv = state.ctPreview;
+    const ms = pv?.mid_slice_2d;
+    const conv = pv?.effective_formulation || computeVolumeFractions(state.formulation);
 
-    const s = state.structure || {};
-    const poreFrac = Math.min(0.55, Math.max(0.03, ((s.open_porosity_pct || 18) + (s.closed_porosity_pct || 4)) / 100));
-    const rng = mulberry32(state.seed * 7919 + nCells * 31);
+    ctx.fillStyle = '#070D17';
+    ctx.fillRect(0, 0, W, H);
 
-    const raw = new Float32Array(nCells * nCells);
-    for (let i = 0; i < raw.length; i++) raw[i] = rng();
-    const smooth = (src, passes) => {
-      let cur = src;
-      for (let p = 0; p < passes; p++) {
-        const nxt = new Float32Array(nCells * nCells);
-        for (let y = 0; y < nCells; y++) {
-          for (let x = 0; x < nCells; x++) {
-            let sum = 0, cnt = 0;
-            for (let dy = -1; dy <= 1; dy++) {
-              for (let dx = -1; dx <= 1; dx++) {
-                const yy = y + dy, xx = x + dx;
-                if (yy >= 0 && yy < nCells && xx >= 0 && xx < nCells) { sum += cur[yy * nCells + xx]; cnt++; }
-              }
-            }
-            nxt[y * nCells + x] = sum / cnt;
-          }
-        }
-        cur = nxt;
-      }
-      return cur;
-    };
-
-    const poreField = smooth(raw, nCells >= 32 ? 2 : 1);
-    const sortedP = Array.from(poreField).sort((a, b) => a - b);
-    const pThr = sortedP[Math.floor(sortedP.length * poreFrac)] ?? 0.2;
-
-    const cellType = new Int16Array(nCells * nCells); // -1 = pore, -2 = sub-voxel blend, >=0 = comp index
-    const solidIdx = [];
-    for (let i = 0; i < nCells * nCells; i++) {
-      if (poreField[i] <= pThr) cellType[i] = -1;
-      else { cellType[i] = -2; solidIdx.push(i); }
+    if (!ms || !ms.ct_b64) {
+      ctx.fillStyle = '#94A3B8';
+      ctx.font = '500 12px ui-monospace, SFMono-Regular, monospace';
+      ctx.fillText('Loading 3D micro-CT spherical cross-section…', 24, H / 2);
+      return;
     }
 
-    // Place polydisperse circles per component proportional to phi_resolved = phi * f_resolved
-    const activeRes = conv.map((c, i) => ({ ...c, origIdx: i })).filter((c) => c.phi_resolved > 0.005);
-    activeRes.sort((a, b) => a.phi_resolved - b.phi_resolved);
-    for (const c of activeRes) {
-      const target = Math.round(solidIdx.length * c.phi_resolved);
-      let placed = 0;
-      const maxR = Math.max(1.0, Math.min(nCells * 0.14, (c.psd.d90 / state.simVoxelUm) * 0.5));
-      const minR = Math.max(0.65, (c.psd.cutoff / state.simVoxelUm) * 0.45);
-      for (let tries = 0; tries < Math.max(80, target * 3) && placed < target; tries++) {
-        const pick = solidIdx[Math.floor(rng() * solidIdx.length)];
-        if (cellType[pick] !== -2) continue;
-        const cy = Math.floor(pick / nCells), cx = pick % nCells;
-        const rad = minR + rng() * (maxR - minR);
-        const ri = Math.ceil(rad);
-        for (let dy = -ri; dy <= ri; dy++) {
-          for (let dx = -ri; dx <= ri; dx++) {
-            const yy = cy + dy, xx = cx + dx;
-            if (yy < 0 || yy >= nCells || xx < 0 || xx >= nCells) continue;
-            if (dx * dx + dy * dy <= rad * rad + 0.2) {
-              const k = yy * nCells + xx;
-              if (cellType[k] === -2 && placed < target) {
-                cellType[k] = c.origIdx;
-                placed++;
-              }
-            }
-          }
-        }
-      }
-    }
+    const [ny, nx] = ms.shape_yx;
+    const ct = b64ToU8(ms.ct_b64);
+    const phases = b64ToU8(ms.phases_b64);
+    const compIdx = b64ToI16(ms.comp_b64);
+    const diamX10 = b64ToU16(ms.diam_x10_b64);
 
-    // Sub-voxel blend RGB weighted by phi_subvoxel
-    const subSum = conv.reduce((a, c) => a + c.phi_subvoxel, 0) || 1;
+    // Weighted sub-voxel fines blend color
+    const subSum = conv.reduce((a, c) => a + (c.phi_subvoxel || 0), 0) || 1;
     let br = 0, bg = 0, bb = 0;
     for (const c of conv) {
-      const w = c.phi_subvoxel / subSum;
+      const w = (c.phi_subvoxel || 0) / subSum;
       const hex = (ROLE_META[c.role] || ROLE_META.filler_insoluble).hex;
       br += ((hex >> 16) & 255) * w;
       bg += ((hex >> 8) & 255) * w;
@@ -711,36 +699,62 @@
     }
     const homogColor = `rgb(${Math.round(br)}, ${Math.round(bg)}, ${Math.round(bb)})`;
 
-    ctx.fillStyle = '#0B1320';
-    ctx.fillRect(0, 0, W, H);
-    for (let y = 0; y < nCells; y++) {
-      for (let x = 0; x < nCells; x++) {
-        const t = cellType[y * nCells + x];
-        if (t === -1) ctx.fillStyle = '#0F1E33';
-        else if (t === -2) ctx.fillStyle = homogColor;
-        else ctx.fillStyle = (ROLE_META[conv[t].role] || ROLE_META.filler_insoluble).color;
-        ctx.fillRect(x * cellPx, y * cellPx, cellPx - (nCells <= 24 ? 1 : 0.4), cellPx - (nCells <= 24 ? 1 : 0.4));
+    const cellPx = Math.min(W / Math.max(nx, 1), H / Math.max(ny, 1));
+    const ox = (W - nx * cellPx) * 0.5;
+    const oy = (H - ny * cellPx) * 0.5;
+    const gap = cellPx >= 8 ? 0.55 : 0.15;
+
+    for (let y = 0; y < ny; y++) {
+      for (let x = 0; x < nx; x++) {
+        const k = y * nx + x;
+        const ctl = ct[k];
+        if (ctl === 0) continue; // exterior air
+        if (ctl === 2) {
+          ctx.fillStyle = '#0C2A45'; // CT open pore
+        } else if (ctl === 3) {
+          ctx.fillStyle = '#452809'; // CT closed pore
+        } else {
+          const ci = compIdx[k];
+          if (ci >= 0 && conv[ci]) {
+            ctx.fillStyle = (ROLE_META[conv[ci].role] || ROLE_META.filler_insoluble).color;
+          } else {
+            ctx.fillStyle = homogColor;
+          }
+        }
+        ctx.fillRect(ox + x * cellPx, oy + y * cellPx, Math.max(1, cellPx - gap), Math.max(1, cellPx - gap));
       }
     }
 
-    const barPx = (200 / (nCells * state.simVoxelUm)) * W;
-    ctx.fillStyle = 'rgba(9,15,23,0.82)';
-    ctx.fillRect(10, H - 28, Math.max(82, barPx + 18), 20);
-    ctx.fillStyle = '#F8FAFC';
-    ctx.fillRect(18, H - 15, Math.min(barPx, W - 40), 3);
+    // Adaptive physical scale bar (works from 0.5 µm RVEs up to 10 mm whole tablets!)
+    const voxUm = Number(ms.voxel_um) || state.simVoxelUm;
+    const spanUm = nx * voxUm;
+    const barUm = pickNiceScaleUm(spanUm);
+    const barPx = (barUm / spanUm) * (nx * cellPx);
+    const barLbl = barUm >= 1000 ? `${(barUm / 1000).toFixed(barUm % 1000 === 0 ? 0 : 1)} mm` : `${barUm} µm`;
+    const tagTxt = `${barLbl} · slice z=${ms.mid_z} (grid ${fmtUm(voxUm)} µm · PSD Δx=${state.simVoxelUm} µm)`;
     ctx.font = '600 10px ui-monospace, SFMono-Regular, monospace';
-    ctx.fillText(`200 µm (Δx=${state.simVoxelUm} µm)`, 18, H - 18);
+    const boxW = Math.min(W - 16, Math.max(barPx + 24, ctx.measureText(tagTxt).width + 20));
+    ctx.fillStyle = 'rgba(7,13,23,0.86)';
+    ctx.fillRect(8, H - 30, boxW, 22);
+    ctx.fillStyle = '#F8FAFC';
+    ctx.fillRect(15, H - 14, Math.min(barPx, boxW - 16), 2.5);
+    ctx.fillText(tagTxt, 15, H - 18);
 
-    const legItems = [`<span><i style="background:#0F1E33;border:1px solid #334155"></i>CT Pore</span>`];
-    for (const c of activeRes) {
-      legItems.push(`<span><i style="background:${(ROLE_META[c.role]||{}).color||'#64748B'}"></i>${esc(c.name.split(' ')[0])} (${(c.phi_resolved * 100).toFixed(0)}% res)</span>`);
+    const legItems = [
+      `<span><i style="background:#0C2A45;border:1px solid #38BDF8"></i>CT Open Pore</span>`,
+      `<span><i style="background:#452809;border:1px solid #F59E0B"></i>Closed Pore</span>`,
+    ];
+    for (const c of conv) {
+      if ((c.phi_resolved || 0) > 0.002) {
+        legItems.push(`<span><i style="background:${(ROLE_META[c.role]||{}).color||'#64748B'}"></i>${esc(c.name.split(' ')[0])} (${((c.realized_res_vol_pct ?? c.phi_resolved * 100)).toFixed(0)}%)</span>`);
+      }
     }
-    const totSub = conv.reduce((a, c) => a + c.phi_subvoxel, 0);
+    const totSub = conv.reduce((a, c) => a + (c.phi_subvoxel || 0), 0);
     if (totSub > 0.02) {
       legItems.push(`<span><i style="background:${homogColor};border:1px dashed #fff"></i>Sub-voxel fines (${(totSub * 100).toFixed(0)}%)</span>`);
     }
     $('blend-legend').innerHTML = legItems.join('');
-    state.blendGrid = { nCells, cellType, conv };
+    state.blendGrid = { ny, nx, ox, oy, cellPx, ct, phases, compIdx, diamX10, conv, midZ: ms.mid_z, voxUm };
   }
 
   function initBlendHover() {
@@ -749,20 +763,34 @@
     cv.addEventListener('mousemove', (e) => {
       if (!state.blendGrid) return;
       const rect = cv.getBoundingClientRect();
-      const { nCells, cellType, conv } = state.blendGrid;
-      const x = Math.min(nCells - 1, Math.max(0, Math.floor(((e.clientX - rect.left) / rect.width) * nCells)));
-      const y = Math.min(nCells - 1, Math.max(0, Math.floor(((e.clientY - rect.top) / rect.height) * nCells)));
-      const t = cellType[y * nCells + x];
+      const { ny, nx, ox, oy, cellPx, ct, compIdx, diamX10, conv, midZ, voxUm } = state.blendGrid;
+      const px = ((e.clientX - rect.left) / rect.width) * cv.width;
+      const py = ((e.clientY - rect.top) / rect.height) * cv.height;
+      const x = Math.floor((px - ox) / cellPx);
+      const y = Math.floor((py - oy) / cellPx);
       const tip = $('blend-hover-tip');
-      if (t === -1) {
-        tip.textContent = `Voxel (${x}, ${y}) · Δx = ${state.simVoxelUm} µm · Micro-CT pore (water ingress channel)`;
-      } else if (t === -2) {
-        const subSum = conv.reduce((a, c) => a + c.phi_subvoxel, 0) || 1;
-        tip.textContent = `Voxel (${x}, ${y}) · Sub-voxel PSD fines blend: ` +
-          conv.filter((c) => c.phi_subvoxel > 0.005).map((c) => `${c.name.split(' ')[0]} ${(100 * c.phi_subvoxel / subSum).toFixed(0)}%`).join(' · ');
+      if (x < 0 || x >= nx || y < 0 || y >= ny) return;
+      const k = y * nx + x;
+      const ctl = ct[k];
+      if (ctl === 0) {
+        tip.textContent = `(${x}, ${y}, ${midZ}) · Exterior air outside tablet silhouette`;
+      } else if (ctl === 2) {
+        tip.textContent = `(${x}, ${y}, ${midZ}) · Real Micro-CT open pore (water ingress channel · voxel ${fmtUm(voxUm)} µm)`;
+      } else if (ctl === 3) {
+        tip.textContent = `(${x}, ${y}, ${midZ}) · Real Micro-CT closed pore (isolated void)`;
       } else {
-        const c = conv[t];
-        tip.textContent = `Voxel (${x}, ${y}) · Resolved ${c.name} particle (D10=${c.psd.d10}, D50=${c.psd.d50}, D90=${c.psd.d90} µm)`;
+        const ci = compIdx[k];
+        if (ci >= 0 && conv[ci]) {
+          const c = conv[ci];
+          const dSph = (diamX10[k] || 0) / 10.0;
+          tip.textContent =
+            `(${x}, ${y}, ${midZ}) · 3D Sphere: ${c.name} · sampled Ø = ${dSph > 0 ? dSph.toFixed(1) : fmtUm(c.d50_um)} µm ` +
+            `(PSD D10=${c.d10_um}, D50=${c.d50_um}, D90=${c.d90_um} µm)`;
+        } else {
+          const subSum = conv.reduce((a, c) => a + (c.phi_subvoxel || 0), 0) || 1;
+          tip.textContent = `(${x}, ${y}, ${midZ}) · Sub-voxel fines matrix (< ${fmtUm(state.simVoxelUm * 1.4)} µm): ` +
+            conv.filter((c) => (c.phi_subvoxel || 0) > 0.005).map((c) => `${c.name.split(' ')[0]} ${(100 * c.phi_subvoxel / subSum).toFixed(0)}%`).join(' · ');
+        }
       }
     });
   }
@@ -946,7 +974,9 @@
         body: JSON.stringify({
           exemplar_id: state.exemplarId,
           run_id: state.runId,
-          structure: { ...state.structure, sim_voxel_um: state.simVoxelUm },
+          sim_domain: state.simDomain,
+          grid_preset: state.gridPreset,
+          structure: { ...state.structure, sim_voxel_um: state.simVoxelUm, sim_domain: state.simDomain, grid_preset: state.gridPreset },
           formulation: state.formulation,
           seed: state.seed,
         }),
@@ -956,7 +986,41 @@
       state.ctPreview = pv;
       buildViewerMesh(glPreview, pv.tablet_3d);
       updatePreview3D();
+      if (state.pvTab === 'blend2d') renderBlend2D();
     } catch (e) { /* non-fatal preview error */ }
+  }
+
+  function renderPsdVerification(pv) {
+    const box = $('psd-verif-box');
+    if (!box) return;
+    const ver = pv?.voxel_blend?.verification;
+    if (!ver) { box.hidden = true; return; }
+    box.hidden = false;
+    const hiOk = ver.homogeneity_index_pct >= 80;
+    const volOk = ver.max_vol_err_pct <= 1.5;
+    const rowsHtml = (ver.per_component || []).map((c) => {
+      const col = (ROLE_META[c.role] || ROLE_META.filler_insoluble).color;
+      const dTxt = c.n_spheres > 0
+        ? `D50 ${c.realized_d50_um} (${c.target_d50_um}) µm`
+        : `sub-voxel (< ${fmtUm(state.simVoxelUm * 1.4)} µm)`;
+      return `
+        <div class="psd-verif-row">
+          <span class="nm"><i class="dot" style="background:${col}"></i>${esc(c.name.split(' ')[0])}</span>
+          <span>${c.n_spheres.toLocaleString()} sph · ${c.realized_res_vol_pct}% (tgt ${c.target_res_vol_pct}%) · ${dTxt}</span>
+        </div>
+      `;
+    }).join('');
+    box.innerHTML = `
+      <div class="psd-verif-head">
+        <span>3D Spherical PSD &amp; Mixing Check</span>
+        <div class="psd-verif-pills">
+          <span class="psd-verif-pill">${ver.n_spheres_total.toLocaleString()} spheres</span>
+          <span class="psd-verif-pill ${hiOk ? 'ok' : ''}">Homogeneity ${ver.homogeneity_index_pct}%</span>
+          <span class="psd-verif-pill ${volOk ? 'ok' : ''}">Vol err ≤ ${ver.max_vol_err_pct}%</span>
+        </div>
+      </div>
+      <div class="psd-verif-rows">${rowsHtml}</div>
+    `;
   }
 
   function updatePreview3D() {
@@ -964,11 +1028,16 @@
     if (!pv || !glPreview.inited) return;
     paintVoxelTablet(glPreview, state.ct3dColor, state.ct3dSlice, null, 0);
     const st = pv.ct_stats;
-    const orig = pv.ct_origin === 'tabpore_real_ct' ? 'Real tabpore CT' : 'Benchmark CT';
+    const isRve = pv.sim_domain === 'micro_rve';
+    const isReal = pv.ct_origin === 'tabpore_real_ct' || pv.ct_origin === 'tabpore_real_ct_rve';
+    const orig = isReal ? (isRve ? 'Real tabpore CT RVE' : 'Real tabpore CT') : (isRve ? 'Calibrated CT RVE' : 'Benchmark CT');
+    const spUm = pv.tablet_3d.spacing_xyz_um?.[0] ?? state.simVoxelUm;
+    const scaleTxt = isRve ? `${pv.structure.rve_box_um} µm cube @ exact ${spUm} µm` : `grid ${fmtUm(spUm)} µm`;
     $('ct3d-hud').textContent =
-      `${orig} · ${pv.tablet_3d.shape_zyx.join('×')} (${pv.tablet_3d.n_voxels.toLocaleString()} vox) · Open pores ${st.open_pore_pct}%`;
+      `${orig} · ${pv.tablet_3d.shape_zyx.join('×')} (${pv.tablet_3d.n_voxels.toLocaleString()} vox · ${scaleTxt}) · Open pores ${st.open_pore_pct}%`;
     $('ct3d-legend').innerHTML = legendHtmlFor(state.ct3dColor, glPreview.data);
-    $('ct-origin-lbl').textContent = `${orig} · ${pv.voxel_blend.resolved_vol_pct}% res / ${pv.voxel_blend.subvoxel_vol_pct}% sub`;
+    $('ct-origin-lbl').textContent = `${orig} · ${pv.voxel_blend.resolved_vol_pct}% spheres / ${pv.voxel_blend.subvoxel_vol_pct}% sub`;
+    renderPsdVerification(pv);
   }
 
   // ── TAB 2: Click-Each-Component Parameters & Run ────────────────────────
@@ -1177,8 +1246,9 @@
     if (!el || !state.schema) return;
     const conv = computeVolumeFractions(state.formulation);
     const totRes = conv.reduce((a, c) => a + c.phi_resolved * 100, 0);
+    const domTxt = state.simDomain === 'micro_rve' ? 'True-Scale RVE' : 'Full Tablet';
     el.textContent =
-      `${state.structure?.source_label || 'CT Scan'} · Δx = ${state.simVoxelUm} µm (${totRes.toFixed(0)}% res / ${(100 - totRes).toFixed(0)}% sub) · ` +
+      `${state.structure?.source_label || 'CT Scan'} · Δx = ${state.simVoxelUm} µm (${domTxt} · ${state.gridPreset} · ${totRes.toFixed(0)}% spheres) · ` +
       `${state.formulation.length} component${state.formulation.length > 1 ? 's' : ''} · Medium pH ${state.medium?.ph ?? 1.45}`;
   }
 
@@ -1187,7 +1257,9 @@
     return {
       exemplar_id: state.exemplarId,
       run_id: state.runId,
-      structure: { ...state.structure, sim_voxel_um: state.simVoxelUm },
+      sim_domain: state.simDomain,
+      grid_preset: state.gridPreset,
+      structure: { ...state.structure, sim_voxel_um: state.simVoxelUm, sim_domain: state.simDomain, grid_preset: state.gridPreset },
       formulation: state.formulation,
       medium: state.medium,
       endpoint: state.endpoint,
@@ -1646,15 +1718,48 @@
       }
     });
 
-    // Voxel size buttons
+    // Voxel size buttons & custom Δx input (0.5 – 100 µm)
+    const applyVoxelSize = (valUm) => {
+      const clamped = Math.max(0.5, Math.min(100, Math.round((Number(valUm) || 25) * 2) / 2));
+      const wasFine = state.simVoxelUm <= 5;
+      state.simVoxelUm = clamped;
+      // Automatically engage True-Scale CT RVE when stepping down to sub-10 µm (0.5–5 µm)
+      // so every voxel literally has physical edge Δx (user can freely toggle back anytime).
+      if (clamped <= 5 && !wasFine && state.simDomain !== 'micro_rve') {
+        state.simDomain = 'micro_rve';
+        toast(`Switched to True-Scale CT RVE for exact Δx = ${clamped} µm spherical voxels`);
+      }
+      state.stale = true;
+      syncHeaderControls();
+      renderCtMetricsStrip();
+      renderFormulationTable();
+      scheduleCtPreview();
+      updateRunSummaryText();
+    };
+
     document.querySelectorAll('#voxel-size-group .seg-btn').forEach((b) => {
+      b.addEventListener('click', () => applyVoxelSize(Number(b.dataset.um)));
+    });
+
+    $('cfg-voxel-um')?.addEventListener('change', (e) => applyVoxelSize(e.target.value));
+
+    document.querySelectorAll('#sim-domain-group .seg-btn').forEach((b) => {
       b.addEventListener('click', () => {
-        state.simVoxelUm = Number(b.dataset.um);
+        state.simDomain = b.dataset.dom;
         state.stale = true;
         syncHeaderControls();
         renderCtMetricsStrip();
         renderFormulationTable();
-        if (state.pvTab === 'blend2d') renderBlend2D();
+        scheduleCtPreview();
+        updateRunSummaryText();
+      });
+    });
+
+    document.querySelectorAll('#grid-preset-group .seg-btn').forEach((b) => {
+      b.addEventListener('click', () => {
+        state.gridPreset = b.dataset.gp;
+        state.stale = true;
+        syncHeaderControls();
         scheduleCtPreview();
         updateRunSummaryText();
       });
@@ -1663,7 +1768,6 @@
     $('cfg-seed').addEventListener('change', (e) => {
       state.seed = Math.max(1, Number(e.target.value) || 42);
       state.stale = true;
-      if (state.pvTab === 'blend2d') renderBlend2D();
       scheduleCtPreview();
     });
 

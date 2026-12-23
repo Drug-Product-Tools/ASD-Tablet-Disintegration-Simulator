@@ -306,3 +306,77 @@ def test_disintegration_web_routes_and_security(tmp_path):
         srv.jobs.shutdown()
         srv.shutdown()
         srv.server_close()
+
+
+def test_spherical_psd_accuracy_and_octant_homogeneity():
+    """Verify multi-component 3D spherical PSD placement matches target volume fractions,
+    tracks target D50 without d^3 skew, and achieves homogeneous 3D octant mixing."""
+    from asd_disint.engine import preview_ct_tablet
+
+    form5 = [
+        {"id": "asd", "name": "HPMC ASD", "role": "asd_polymer", "weight_pct": 66.0, "true_density_g_cm3": 1.26, "d10_um": 20.0, "d50_um": 45.0, "d90_um": 95.0},
+        {"id": "mcc", "name": "MCC PH-102", "role": "filler_insoluble", "weight_pct": 18.0, "true_density_g_cm3": 1.56, "d10_um": 35.0, "d50_um": 90.0, "d90_um": 180.0},
+        {"id": "ccs", "name": "Croscarmellose Na", "role": "disintegrant", "weight_pct": 4.0, "true_density_g_cm3": 1.52, "d10_um": 15.0, "d50_um": 38.0, "d90_um": 80.0},
+        {"id": "kcl", "name": "KCl", "role": "salt_kosmotropic", "weight_pct": 11.0, "true_density_g_cm3": 1.98, "d10_um": 25.0, "d50_um": 65.0, "d90_um": 140.0},
+        {"id": "mgst", "name": "Mg Stearate", "role": "lubricant", "weight_pct": 1.0, "true_density_g_cm3": 1.09, "d10_um": 3.0, "d50_um": 8.0, "d90_um": 18.0},
+    ]
+
+    pv_rve = preview_ct_tablet({
+        "formulation": form5,
+        "sim_domain": "micro_rve",
+        "grid_preset": "fine",
+        "structure": {"sim_voxel_um": 10.0},
+        "seed": 42,
+    })
+    ver = pv_rve["voxel_blend"]["verification"]
+    assert ver["n_spheres_total"] > 200
+    assert ver["max_vol_err_pct"] <= 1.5
+    assert ver["homogeneity_index_pct"] >= 80.0
+    # Check MCC (D50=90 µm) and KCl (D50=65 µm) realized spherical D50 track target closely
+    by_id = {c["id"]: c for c in ver["per_component"]}
+    assert 65.0 <= by_id["mcc"]["realized_d50_um"] <= 115.0
+    assert 45.0 <= by_id["kcl"]["realized_d50_um"] <= 85.0
+    assert by_id["ccs"]["n_spheres"] >= 15
+    assert "mid_slice_2d" in pv_rve and pv_rve["mid_slice_2d"]["voxel_um"] == 10.0
+
+
+def test_submicron_05um_rve_and_grid_presets():
+    """Verify 0.5 µm voxel resolution (cutoff 0.7 µm), True-Scale CT RVE simulation,
+    and Standard < Fine < Ultra-Fine grid scaling."""
+    from asd_disint.engine import preview_ct_tablet, simulate_disintegration
+    from asd_disint.parameters import psd_volume_distribution
+
+    psd = psd_volume_distribution({"d10_um": 1.5, "d50_um": 4.0, "d90_um": 9.0}, 0.5)
+    assert abs(psd["cutoff_um"] - 0.7) < 1e-3
+    assert psd["f_resolved"] > 0.95
+
+    form_fine = [
+        {"id": "asd", "name": "SDD ASD", "role": "asd_polymer", "weight_pct": 55.0, "true_density_g_cm3": 1.26, "d10_um": 1.5, "d50_um": 4.0, "d90_um": 9.0},
+        {"id": "mcc", "name": "MCC fine", "role": "filler_insoluble", "weight_pct": 25.0, "true_density_g_cm3": 1.56, "d10_um": 2.5, "d50_um": 6.0, "d90_um": 12.0},
+        {"id": "ccs", "name": "CCS fine", "role": "disintegrant", "weight_pct": 6.0, "true_density_g_cm3": 1.52, "d10_um": 1.8, "d50_um": 4.5, "d90_um": 9.5},
+        {"id": "kcl", "name": "KCl milled", "role": "salt_kosmotropic", "weight_pct": 12.0, "true_density_g_cm3": 1.98, "d10_um": 2.0, "d50_um": 5.0, "d90_um": 10.5},
+        {"id": "mgst", "name": "MgSt", "role": "lubricant", "weight_pct": 2.0, "true_density_g_cm3": 1.09, "d10_um": 1.0, "d50_um": 2.5, "d90_um": 5.5},
+    ]
+
+    sim = simulate_disintegration({
+        "formulation": form_fine,
+        "sim_domain": "micro_rve",
+        "grid_preset": "standard",
+        "structure": {"sim_voxel_um": 0.5},
+        "seed": 42,
+    })
+    assert sim["sim_domain"] == "micro_rve"
+    assert sim["ca_3d"]["spacing_xyz_um"] == [0.5, 0.5, 0.5]
+    assert sim["predicted_time"]["median_s"] > 0
+    ver = sim["voxel_blend"]["verification"]
+    assert ver["max_vol_err_pct"] <= 1.5
+    assert ver["n_spheres_total"] > 100
+    by_id = {c["id"]: c for c in ver["per_component"]}
+    assert 2.5 <= by_id["asd"]["realized_d50_um"] <= 5.5
+
+    # Verify grid_preset monotonically refines voxel grid
+    n_std = preview_ct_tablet({"formulation": form_fine, "sim_domain": "micro_rve", "grid_preset": "standard", "structure": {"sim_voxel_um": 0.5}})["tablet_3d"]["n_voxels"]
+    n_fine = preview_ct_tablet({"formulation": form_fine, "sim_domain": "micro_rve", "grid_preset": "fine", "structure": {"sim_voxel_um": 0.5}})["tablet_3d"]["n_voxels"]
+    n_ultra = preview_ct_tablet({"formulation": form_fine, "sim_domain": "micro_rve", "grid_preset": "ultrafine", "structure": {"sim_voxel_um": 0.5}})["tablet_3d"]["n_voxels"]
+    assert n_std < n_fine < n_ultra
+

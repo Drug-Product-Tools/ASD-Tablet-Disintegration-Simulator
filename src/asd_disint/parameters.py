@@ -867,12 +867,25 @@ def psd_volume_distribution(
     """Compute continuous resolved vs. sub-voxel volume fractions from a component's
     full volume PSD (empirical laser-diffraction bins or split log-normal fit to D10/D50/D90).
 
-    Particles with diameter ``d >= cutoff_factor * sim_voxel_um`` are placed as polydisperse
-    resolved voxel domains; finer particles ``d < cutoff_factor * sim_voxel_um`` are carried
-    homogeneously in the sub-voxel effective medium.
+    Supports simulation voxel sizes down to ``0.5 µm`` (Nyquist cutoff ``0.7 µm``).
+    Particles with diameter ``d >= cutoff_factor * sim_voxel_um`` are placed as discrete
+    3D spherical particles whose realized voxel volume distribution matches the volume PSD;
+    finer particles ``d < cutoff_factor * sim_voxel_um`` are carried homogeneously in the
+    sub-voxel effective medium.
     """
-    cutoff_um = max(1.0, float(sim_voxel_um) * float(cutoff_factor))
+    vx_um = max(0.5, float(sim_voxel_um))
+    cutoff_um = max(0.5 * float(cutoff_factor), vx_um * float(cutoff_factor))
     z90 = 1.2815515655
+
+    def _attach_number_weights(bins_list: list[dict[str, float]]) -> list[dict[str, float]]:
+        if not bins_list:
+            return []
+        raw_n = [b["w"] / max(b["d_um"] ** 3, 1e-6) for b in bins_list]
+        n_sum = sum(raw_n) or 1.0
+        return [
+            {"d_um": b["d_um"], "w": b["w"], "p_num": rn / n_sum}
+            for b, rn in zip(bins_list, raw_n)
+        ]
 
     emp = parse_empirical_psd(component.get("psd_bins") or [])
     if emp is not None:
@@ -885,7 +898,9 @@ def psd_volume_distribution(
         if res_bins and f_res > 1e-6:
             r_tot = sum(b["vol_frac"] for b in res_bins) or 1.0
             res_mean = sum(b["d_um"] * (b["vol_frac"] / r_tot) for b in res_bins)
-            res_sample_bins = [{"d_um": b["d_um"], "w": b["vol_frac"] / r_tot} for b in res_bins]
+            res_sample_bins = _attach_number_weights(
+                [{"d_um": b["d_um"], "w": b["vol_frac"] / r_tot} for b in res_bins]
+            )
         else:
             res_mean = cutoff_um
             res_sample_bins = []
@@ -894,7 +909,7 @@ def psd_volume_distribution(
             "d10_um": d10,
             "d50_um": d50,
             "d90_um": d90,
-            "cutoff_um": round(cutoff_um, 2),
+            "cutoff_um": round(cutoff_um, 3),
             "f_resolved": round(f_res, 4),
             "f_subvoxel": round(f_sub, 4),
             "resolved_mean_um": round(res_mean, 2),
@@ -902,10 +917,10 @@ def psd_volume_distribution(
         }
 
     # Parametric split log-normal volume distribution matching D10, D50, D90 exactly
-    d50 = max(1.0, float(component.get("d50_um") or 65.0))
+    d50 = max(0.2, float(component.get("d50_um") or 65.0))
     d10 = float(component.get("d10_um") or (d50 * 0.45))
     d90 = float(component.get("d90_um") or (d50 * 2.0))
-    d10 = max(0.5, min(d10, d50 * 0.95))
+    d10 = max(0.1, min(d10, d50 * 0.95))
     d90 = max(d50 * 1.05, d90)
 
     mu = math.log(d50)
@@ -918,12 +933,13 @@ def psd_volume_distribution(
     f_sub = max(0.0, min(1.0, cdf_c))
     f_res = 1.0 - f_sub
 
-    # Build 20-point discrete volume bins over the resolved tail [cutoff_um, D99] for polydisperse sampling
+    # Build 20-point discrete volume bins over the resolved tail [max(cutoff, D01), D99]
     res_sample_bins: list[dict[str, float]] = []
-    if f_res > 0.01:
-        d_hi = max(cutoff_um * 1.15, math.exp(mu + 2.326 * sig_hi))
-        n_b = 16
-        edges = [math.exp(math.log(cutoff_um) + (math.log(d_hi) - math.log(cutoff_um)) * i / n_b) for i in range(n_b + 1)]
+    if f_res > 0.005:
+        d_lo = max(cutoff_um, math.exp(mu - 2.326 * sig_lo))
+        d_hi = max(d_lo * 1.15, math.exp(mu + 2.326 * sig_hi))
+        n_b = 20
+        edges = [math.exp(math.log(d_lo) + (math.log(d_hi) - math.log(d_lo)) * i / n_b) for i in range(n_b + 1)]
         raw_w = []
         mids = []
         for a, b in zip(edges[:-1], edges[1:]):
@@ -935,7 +951,9 @@ def psd_volume_distribution(
                 mids.append(mid)
                 raw_w.append(w)
         w_sum = sum(raw_w) or 1.0
-        res_sample_bins = [{"d_um": round(m, 2), "w": w / w_sum} for m, w in zip(mids, raw_w)]
+        res_sample_bins = _attach_number_weights(
+            [{"d_um": round(m, 3), "w": w / w_sum} for m, w in zip(mids, raw_w)]
+        )
         res_mean = sum(b["d_um"] * b["w"] for b in res_sample_bins)
     else:
         res_mean = cutoff_um
@@ -945,7 +963,7 @@ def psd_volume_distribution(
         "d10_um": round(d10, 2),
         "d50_um": round(d50, 2),
         "d90_um": round(d90, 2),
-        "cutoff_um": round(cutoff_um, 2),
+        "cutoff_um": round(cutoff_um, 3),
         "f_resolved": round(f_res, 4),
         "f_subvoxel": round(f_sub, 4),
         "resolved_mean_um": round(res_mean, 2),

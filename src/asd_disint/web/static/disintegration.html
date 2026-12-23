@@ -84,17 +84,40 @@
             <p class="card-sub">Select a completed <b>tabpore</b> micro-CT scan (or attach a results folder) to run predictions directly on its full 3D segmented tablet, or pick a built-in benchmark.</p>
           </div>
           <div class="cv-voxel-pick">
-            <span class="cv-lbl">Voxel size Δx</span>
-            <div class="seg-group" id="voxel-size-group" role="group" aria-label="Simulation voxel size">
-              <button type="button" class="seg-btn" data-um="10">10 µm</button>
-              <button type="button" class="seg-btn active" data-um="25">25 µm</button>
-              <button type="button" class="seg-btn" data-um="50">50 µm</button>
-              <button type="button" class="seg-btn" data-um="100">100 µm</button>
+            <div class="cv-ctrl-row">
+              <span class="cv-lbl">Voxel size Δx</span>
+              <div class="seg-group" id="voxel-size-group" role="group" aria-label="Simulation voxel size">
+                <button type="button" class="seg-btn" data-um="0.5">0.5 µm</button>
+                <button type="button" class="seg-btn" data-um="1">1 µm</button>
+                <button type="button" class="seg-btn" data-um="2">2 µm</button>
+                <button type="button" class="seg-btn" data-um="5">5 µm</button>
+                <button type="button" class="seg-btn" data-um="10">10 µm</button>
+                <button type="button" class="seg-btn active" data-um="25">25 µm</button>
+                <button type="button" class="seg-btn" data-um="50">50 µm</button>
+                <button type="button" class="seg-btn" data-um="100">100 µm</button>
+              </div>
+              <label class="seed-inline" title="Custom simulation voxel edge Δx (0.5 – 100 µm)">
+                <span>Δx µm</span>
+                <input type="number" id="cfg-voxel-um" min="0.5" max="100" step="0.5" value="25">
+              </label>
             </div>
-            <label class="seed-inline" title="Locked random seed for reproducible homogeneous phase seeding">
-              <span>Seed</span>
-              <input type="number" id="cfg-seed" min="1" max="99999" step="1" value="42">
-            </label>
+            <div class="cv-ctrl-row">
+              <span class="cv-lbl">Domain</span>
+              <div class="seg-group sm" id="sim-domain-group" role="group" aria-label="Simulation 3D domain">
+                <button type="button" class="seg-btn active" data-dom="full_tablet" title="Whole segmented micro-CT tablet silhouette">Full CT Tablet</button>
+                <button type="button" class="seg-btn" data-dom="micro_rve" title="True-scale 3D micro-CT sub-volume where every voxel literally equals Δx (down to 0.5 µm)">True-Scale CT RVE (exact Δx)</button>
+              </div>
+              <span class="cv-lbl" style="margin-left:6px">Grid</span>
+              <div class="seg-group sm" id="grid-preset-group" role="group" aria-label="3D voxel grid resolution">
+                <button type="button" class="seg-btn active" data-gp="standard" title="Fast interactive voxel grid">Standard</button>
+                <button type="button" class="seg-btn" data-gp="fine" title="Finer 3D voxel lattice (more resolved spheres)">Fine</button>
+                <button type="button" class="seg-btn" data-gp="ultrafine" title="Highest-resolution 3D voxel lattice (smaller voxels, longer runtime)">Ultra-Fine</button>
+              </div>
+              <label class="seed-inline" title="Locked random seed for reproducible homogeneous spherical particle seeding">
+                <span>Seed</span>
+                <input type="number" id="cfg-seed" min="1" max="99999" step="1" value="42">
+              </label>
+            </div>
           </div>
         </div>
 
@@ -223,6 +246,7 @@
             <span class="mono" id="ct-origin-lbl" style="font-size:11px;color:var(--mute)"></span>
           </div>
           <div class="blend-explain" id="blend-explain"></div>
+          <div class="psd-verif-box" id="psd-verif-box" hidden></div>
         </div>
       </div>
 
