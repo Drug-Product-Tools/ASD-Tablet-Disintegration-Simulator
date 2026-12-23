@@ -15,6 +15,7 @@ from .engine import (  # noqa: E402
     simulate_disintegration,
 )
 from .exemplar import EXEMPLARS, extract_structure_from_tabpore_run, preview_evaluate  # noqa: E402
+from .export3d import build_3d_export_zip, export_3d_bundle, reconstruct_4d_volumes  # noqa: E402
 from .parameters import (  # noqa: E402
     EXCIPIENT_PRESETS,
     MEDIUM_PRESETS,
@@ -45,8 +46,10 @@ __all__ = [
     "ParameterSpec",
     "analyze_psd",
     "assign_homogeneous_phases",
+    "build_3d_export_zip",
     "calibrate_k_gel",
     "default_parameter_values",
+    "export_3d_bundle",
     "extract_structure_from_tabpore_run",
     "load_or_build_ct_volume",
     "load_tabpore_viewer_labels",
@@ -54,6 +57,7 @@ __all__ = [
     "preview_ct_tablet",
     "preview_evaluate",
     "psd_volume_distribution",
+    "reconstruct_4d_volumes",
     "render_parameters_markdown",
     "simulate_disintegration",
     "weight_to_volume_fractions",

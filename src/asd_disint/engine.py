@@ -112,8 +112,19 @@ def load_tabpore_viewer_labels(viewer_dir: Path) -> tuple[np.ndarray, float] | N
 
 
 def _resample_ct_labels(arr: np.ndarray, target_xy: int, source_vox_um: float) -> tuple[np.ndarray, float]:
-    """Resample a real 3D segmented micro-CT label volume (0/1/2/3) to ``target_xy`` along the
-    largest lateral axis while preserving the full tablet envelope shape AND open/closed porosity."""
+    """Tightly crop exterior air padding and resample a real 3D segmented micro-CT label volume (0/1/2/3)
+    to ``target_xy`` along the largest lateral axis while preserving tablet shape AND open/closed porosity."""
+    env0 = arr > 0
+    if env0.any():
+        zs = np.flatnonzero(env0.any(axis=(1, 2)))
+        ys = np.flatnonzero(env0.any(axis=(0, 2)))
+        xs = np.flatnonzero(env0.any(axis=(0, 1)))
+        arr = arr[
+            max(0, int(zs[0]) - 1) : min(arr.shape[0], int(zs[-1]) + 2),
+            max(0, int(ys[0]) - 1) : min(arr.shape[1], int(ys[-1]) + 2),
+            max(0, int(xs[0]) - 1) : min(arr.shape[2], int(xs[-1]) + 2),
+        ]
+
     nz, ny, nx = arr.shape
     lat = max(ny, nx)
     if lat <= target_xy:
@@ -816,6 +827,7 @@ def preview_ct_tablet(
         },
         "tablet_3d": {
             "shape_zyx": [int(nz), int(ny), int(nx)],
+            "spacing_xyz_um": [round(eff_vox_um, 2), round(eff_vox_um, 2), round(eff_vox_um, 2)],
             "n_voxels": int(len(env_coords)),
             "coords_b64": base64.b64encode(env_coords.astype(np.uint8).tobytes()).decode("ascii"),
             "ct_labels_b64": base64.b64encode(ct_vec.astype(np.uint8).tobytes()).decode("ascii"),
@@ -871,12 +883,12 @@ def simulate_disintegration(
 
     # Primary 3D CA run on the full voxelized tablet (with 16 snapshots)
     main = _run_ca_single(labels, phase_info, structure, medium, params, endpoint, capture_snapshots=True)
+    if "ca_3d" in main:
+        main["ca_3d"]["spacing_xyz_um"] = [round(eff_vox_um, 2), round(eff_vox_um, 2), round(eff_vox_um, 2)]
     t0 = main["t_disint_s"]
 
-    # Fast coarse grid (18x18) derived from the SAME CT volume for knock-out ranking & OAT Top-5 sensitivity
-    ko_labels, _ = load_or_build_ct_volume(
-        structure, grid_xy=18, seed=seed, labels_path=labels_path, viewer_dir=viewer_dir
-    )
+    # Fast coarse grid (18x18) derived directly from the SAME CT labels (no redundant PNG/file decode!)
+    ko_labels, _ = _resample_ct_labels(labels, 18, eff_vox_um)
     ko_phase = assign_homogeneous_phases(ko_labels, eff_input_form, sim_voxel_um, seed=seed)
     t_ko_base = _run_ca_single(ko_labels, ko_phase, structure, medium, params, endpoint)["t_disint_s"]
 

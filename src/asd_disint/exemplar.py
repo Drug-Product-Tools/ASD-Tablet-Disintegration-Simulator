@@ -282,15 +282,22 @@ def extract_structure_from_tabpore_run(run_info: dict[str, Any], summary: dict[s
 
     diam = tab.get("diameter_mm") or tab.get("equivalent_diameter_mm") or 8.0
     thick = tab.get("height_mm") or tab.get("thickness_mm") or 3.2
-    # Estimate effective pore radius from local thickness PSD median or open-channel mean radius
-    med_diam_um = (
-        psd_lt.get("d50_um")
-        or psd_lt.get("median_um")
-        or psd_lt.get("mean_um")
-        or (net.get("open_mean_radius_um") * 2.0 if net.get("open_mean_radius_um") else None)
+
+    # Prefer measured open-pore bottleneck throat radius, then open channel radius, then local thickness D50/2
+    bn = net.get("bottleneck_radius_um_open") or {}
+    ch_open = net.get("channel_radius_um_open_length_weighted") or {}
+    r_e_val = (
+        bn.get("median")
+        or bn.get("mean")
+        or ch_open.get("median")
+        or ch_open.get("mean")
+        or (float(psd_lt["d50_um"]) * 0.5 if psd_lt.get("d50_um") else None)
+        or (float(psd_lt["mean_thickness_um"]) * 0.5 if psd_lt.get("mean_thickness_um") else None)
     )
-    r_e = max(3.0, float(med_diam_um) * 0.5) if med_diam_um else 18.0
-    tort = float(net.get("open_median_tortuosity") or net.get("mean_tortuosity") or 1.8)
+    r_e = max(3.0, float(r_e_val)) if r_e_val else 18.0
+
+    tort_dict = net.get("tortuosity_link_channels") or {}
+    tort_val = tort_dict.get("mean") or tort_dict.get("median") or net.get("mean_tortuosity") or 1.8
     vs = float(s.get("voxel_size_um") or 10.0)
 
     return {
@@ -306,7 +313,7 @@ def extract_structure_from_tabpore_run(run_info: dict[str, Any], summary: dict[s
         "open_porosity_pct": round(float(por.get("open_percent") or 10.0), 2),
         "closed_porosity_pct": round(float(por.get("closed_percent") or 5.0), 2),
         "effective_radius_um": round(r_e, 1),
-        "tortuosity": round(max(1.0, tort), 2),
+        "tortuosity": round(max(1.0, float(tort_val)), 2),
         "hardness_n": None,
         "dry_tensile_mpa": 1.2,
         "bonding_note": "Extracted directly from completed tabpore micro-CT scan & 3D segmented voxel volume.",

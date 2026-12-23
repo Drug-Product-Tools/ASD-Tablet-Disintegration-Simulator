@@ -781,7 +781,7 @@
     if (v.inited || typeof THREE === 'undefined') return;
     const canvas = $(v.canvasId);
     if (!canvas) return;
-    v.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+    v.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
     v.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     v.scene = new THREE.Scene();
 
@@ -836,8 +836,13 @@
     const n = raw3d.n_voxels;
 
     const scaleXY = 2.0 / Math.max(nx, ny, 1);
-    const aspect = (state.structure?.thickness_mm || 3.5) / Math.max(state.structure?.diameter_mm || 10.0, 1.0);
-    const scaleZ = (2.0 * aspect) / Math.max(nz, 1);
+    let scaleZ;
+    if (Array.isArray(raw3d.spacing_xyz_um) && raw3d.spacing_xyz_um.length === 3 && raw3d.spacing_xyz_um[0] > 0) {
+      scaleZ = scaleXY * (raw3d.spacing_xyz_um[2] / raw3d.spacing_xyz_um[0]);
+    } else {
+      const aspect = (state.structure?.thickness_mm || 3.5) / Math.max(state.structure?.diameter_mm || 10.0, 1.0);
+      scaleZ = (2.0 * aspect) / Math.max(nz, 1);
+    }
 
     v.data = { nz, ny, nx, n, coords, phases, ctLabels, frames, scaleXY, scaleZ };
     const geo = new THREE.BoxGeometry(scaleXY * 0.96, scaleZ * 0.96, scaleXY * 0.96);
@@ -1873,6 +1878,88 @@
       toast(`Applied fitted k_gel = ${state.params.k_gel_um_s05} µm/s⁰·⁵`);
       runSimulation(true);
     });
+    async function export3DBundle(btn) {
+      if (!state.result) { toast('Run a 3D simulation first.'); return; }
+      const origTxt = btn ? btn.textContent : '';
+      if (btn) { btn.disabled = true; btn.textContent = 'Building 3D .zip…'; }
+      try {
+        const resp = await fetch('/api/asd/export_3d', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ payload: buildPayload(), result: state.result }),
+        });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const blob = await resp.blob();
+        const disp = resp.headers.get('Content-Disposition') || '';
+        const m = disp.match(/filename="([^"]+)"/);
+        const fname = m ? m[1] : `asd_disintegration_${state.simVoxelUm}um_3d.zip`;
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = fname;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+        toast(`Exported 3D bundle (${(blob.size / 1024).toFixed(0)} KB · ParaView + ImageJ + NumPy)`);
+      } catch (err) {
+        toast(`3D export failed: ${err.message}`);
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = origTxt; }
+      }
+    }
+
+    $('btn-export-3d-top')?.addEventListener('click', (e) => export3DBundle(e.currentTarget));
+    $('btn-export-3d-zip')?.addEventListener('click', (e) => export3DBundle(e.currentTarget));
+
+    $('btn-export-3d-png')?.addEventListener('click', () => {
+      if (!glMain.inited || !state.result) { toast('Run a 3D simulation first.'); return; }
+      glMain.renderer.render(glMain.scene, glMain.camera);
+      const url = $('asd-gl').toDataURL('image/png');
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `asd_3d_${state.stageMode}_${state.stageSlice}_t${Math.round(state.tFrac * (state.result.kinetics.t_horizon_s || 0))}s.png`;
+      a.click();
+      toast('Saved 3D snapshot (.png)');
+    });
+
+    $('btn-export-3d-webm')?.addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      const canvas = $('asd-gl');
+      if (!glMain.inited || !state.result || !canvas.captureStream || typeof MediaRecorder === 'undefined') {
+        toast('3D video recording requires a browser with MediaRecorder support — use Export 3D Bundle (.zip) instead.');
+        return;
+      }
+      btn.disabled = true;
+      btn.textContent = 'Recording…';
+      state.playing = false;
+      $('btn-play').textContent = 'Play';
+      const chunks = [];
+      const stream = canvas.captureStream(30);
+      const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9') ? 'video/webm;codecs=vp9' : 'video/webm';
+      const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 3500000 });
+      rec.ondataavailable = (ev) => { if (ev.data && ev.data.size > 0) chunks.push(ev.data); };
+      rec.onstop = () => {
+        const blob = new Blob(chunks, { type: mime });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `asd_3d_disintegration_${state.simVoxelUm}um.webm`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+        btn.disabled = false;
+        btn.textContent = 'Record 3D Video';
+        toast(`Saved 3D animation (${(blob.size / 1024).toFixed(0)} KB .webm)`);
+      };
+      rec.start();
+      const totalSteps = 90;
+      for (let i = 0; i <= totalSteps; i++) {
+        state.tFrac = i / totalSteps;
+        updateMain3DFrame();
+        glMain.controls.update();
+        glMain.renderer.render(glMain.scene, glMain.camera);
+        await new Promise((r) => setTimeout(r, 34));
+      }
+      rec.stop();
+    });
+
     $('btn-export').addEventListener('click', () => {
       const blob = new Blob([JSON.stringify({ payload: buildPayload(), result: state.result, pinned: state.pinned }, null, 2)], { type: 'application/json' });
       const a = document.createElement('a');

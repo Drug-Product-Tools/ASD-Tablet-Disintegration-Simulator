@@ -47,6 +47,7 @@
       <div class="actions">
         <select id="scan-switch" class="compact" aria-label="Select CT scan or exemplar"></select>
         <button type="button" class="btn sm" id="btn-pin">Pin run</button>
+        <button type="button" class="btn sm" id="btn-export-3d-top" title="Download 3D simulation bundle (ParaView .pvd/.vti, ImageJ 4D TIFF, NumPy, CSV)">Export 3D (.zip)</button>
         <button type="button" class="btn sm" id="btn-export">Export .json</button>
       </div>
     </div>
@@ -380,6 +381,14 @@
                 <option value="2">2×</option>
                 <option value="4">4×</option>
               </select>
+            </div>
+            <div class="scrubber-bar" style="border-top:1px solid var(--rule);justify-content:space-between;padding:8px 16px">
+              <span class="mono" style="font-size:11px;color:var(--mute)">3D Export: ParaView (.pvd/.vti) · ImageJ/Fiji (4D .tif) · NumPy (.npy) · Video/PNG</span>
+              <div style="display:flex;gap:7px;flex-wrap:wrap">
+                <button type="button" class="btn sm" id="btn-export-3d-png" title="Save high-res PNG snapshot of current 3D view">Save 3D PNG</button>
+                <button type="button" class="btn sm" id="btn-export-3d-webm" title="Record animated 3D disintegration video (.webm)">Record 3D Video</button>
+                <button type="button" class="btn primary sm" id="btn-export-3d-zip" title="Download full 3D/4D bundle for ParaView, ImageJ/Fiji, and Python">↓ Export 3D Bundle (.zip)</button>
+              </div>
             </div>
           </div>
 

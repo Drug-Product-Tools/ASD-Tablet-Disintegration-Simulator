@@ -275,6 +275,33 @@ def test_disintegration_web_routes_and_security(tmp_path):
         res_folder = tmp_path / "ws" / "runs" / demo_ct["id"]
         st, attached = c("POST", "/api/asd/attach_ct_run", {"folder": str(res_folder)})
         assert st == 200 and attached["has_real_ct_volume"] is True
+
+        # Export 3D simulation bundle (.zip: ParaView .pvd/.vti, ImageJ 4D TIFF, NumPy, CSV)
+        st, zbytes = c("POST", "/api/asd/export_3d", {"payload": {"run_id": demo_ct["id"]}, "result": sim_real})
+        assert st == 200 and isinstance(zbytes, (bytes, bytearray)) and len(zbytes) > 5000
+        import io
+        import xml.etree.ElementTree as ET
+        import zipfile
+        import tifffile
+
+        with zipfile.ZipFile(io.BytesIO(zbytes)) as zf:
+            names = set(zf.namelist())
+            assert "paraview/simulation.pvd" in names
+            assert "paraview/frame_00.vti" in names
+            assert "paraview/frame_15.vti" in names
+            assert "imagej/ca_states_4d_tzyx.tif" in names
+            assert "imagej/ct_labels_zyx.tif" in names
+            assert "numpy/ca_states_tzyx.npy" in names
+            assert "tables/kinetics.csv" in names
+            assert "README_EXPORT.txt" in names
+            # Validate ParaView PVD & VTI XML structure
+            pvd_root = ET.fromstring(zf.read("paraview/simulation.pvd"))
+            assert len(pvd_root.findall(".//DataSet")) == 16
+            vti_root = ET.fromstring(zf.read("paraview/frame_00.vti"))
+            assert len(vti_root.findall(".//DataArray")) == 3
+            # Validate ImageJ 4D TIFF decodes cleanly
+            arr_4d = tifffile.imread(io.BytesIO(zf.read("imagej/ca_states_4d_tzyx.tif")))
+            assert arr_4d.ndim == 4 and arr_4d.shape[0] == 16
     finally:
         srv.jobs.shutdown()
         srv.shutdown()

@@ -10,6 +10,7 @@ from typing import Any
 from .. import __version__ as ASD_VERSION
 from ..engine import calibrate_k_gel, preview_ct_tablet, simulate_disintegration
 from ..exemplar import EXEMPLARS, extract_structure_from_tabpore_run, preview_evaluate
+from ..export3d import build_3d_export_zip
 from ..parameters import (
     EXCIPIENT_PRESETS,
     MEDIUM_PRESETS,
@@ -275,6 +276,23 @@ def api_convert_formulation(handler, q):
     })
 
 
+def api_export_3d(handler, q):
+    """Export the full 3D/4D simulation bundle (.zip: ParaView .pvd/.vti, ImageJ 4D TIFF, NumPy, CSV)."""
+    data = handler._body_json()
+    payload = data.get("payload") if isinstance(data.get("payload"), dict) else data
+    result = data.get("result")
+    if not isinstance(result, dict) or not result.get("ca_3d"):
+        payload, labels_path, viewer_dir = _resolve_run_context(handler, payload)
+        result = simulate_disintegration(payload, labels_path=labels_path, viewer_dir=viewer_dir)
+
+    zbytes = build_3d_export_zip(result, payload=payload)
+    raw_name = str((result.get("structure") or {}).get("source_label") or "asd_disintegration")
+    slug = re.sub(r"[^A-Za-z0-9._-]+", "_", raw_name).strip("_")[:48] or "asd_disintegration"
+    dx = (result.get("structure") or {}).get("sim_voxel_um") or 25
+    fname = f"{slug}_{int(round(float(dx)))}um_3d_simulation.zip"
+    handler._send(200, zbytes, "application/zip", {"Content-Disposition": f'attachment; filename="{fname}"'})
+
+
 R = re.compile
 ROUTES = [
     ("GET", R(r"^/disintegration$"), page_disintegration),
@@ -284,6 +302,7 @@ ROUTES = [
     ("POST", R(r"^/api/asd/attach_ct_run$"), api_attach_ct_run),
     ("POST", R(r"^/api/asd/run_demo_ct$"), api_run_demo_ct),
     ("POST", R(r"^/api/asd/simulate$"), api_simulate),
+    ("POST", R(r"^/api/asd/export_3d$"), api_export_3d),
     ("POST", R(r"^/api/asd/calibrate$"), api_calibrate),
     ("POST", R(r"^/api/asd/parse_psd$"), api_parse_psd),
     ("POST", R(r"^/api/asd/preview$"), api_preview),
